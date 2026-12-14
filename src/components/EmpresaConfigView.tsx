@@ -1,5 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import type { User as FirebaseUser } from 'firebase/auth';
 import { Empresa } from '../types/fiscal';
+import {
+  compactarLogotipoParaFirestore,
+  EMPRESA_LIMITS,
+  EmpresaFirestoreRecord,
+  gerarIdEmpresaValido
+} from '../services/empresaFirebaseService';
 import {
   Building2,
   Upload,
@@ -8,14 +15,20 @@ import {
   RotateCcw,
   Image,
   Trash2,
-  FileSpreadsheet,
   MapPin,
   FileCheck,
   ShieldCheck,
   Percent,
   Mail,
   Phone,
-  Printer
+  Printer,
+  Cloud,
+  LogIn,
+  LogOut,
+  PlusCircle,
+  RefreshCw,
+  AlertCircle,
+  Check
 } from 'lucide-react';
 
 interface EmpresaConfigViewProps {
@@ -23,19 +36,49 @@ interface EmpresaConfigViewProps {
   setEmpresa: React.Dispatch<React.SetStateAction<Empresa>>;
   onSave?: (empresaAtualizada: Empresa) => void;
   onNavigate?: (tab: any) => void;
+  authReady?: boolean;
+  firebaseUser?: FirebaseUser | null;
+  empresasNuvem?: EmpresaFirestoreRecord[];
+  carregandoEmpresasNuvem?: boolean;
+  erroFirebase?: string | null;
+  onLoginGoogle?: () => Promise<void>;
+  onLogoutFirebase?: () => Promise<void>;
+  onSaveNuvem?: (empresa: Empresa, forcarNovoRegistro?: boolean) => Promise<EmpresaFirestoreRecord | null>;
+  onDeleteNuvem?: (empresaId: string) => Promise<void>;
+  onReloadNuvem?: () => Promise<void>;
 }
 
 export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
   empresa,
   setEmpresa,
   onSave,
-  onNavigate
+  onNavigate,
+  authReady = false,
+  firebaseUser = null,
+  empresasNuvem = [],
+  carregandoEmpresasNuvem = false,
+  erroFirebase = null,
+  onLoginGoogle,
+  onLogoutFirebase,
+  onSaveNuvem,
+  onDeleteNuvem,
+  onReloadNuvem
 }) => {
   const [formData, setFormData] = useState<Empresa>({ ...empresa });
   const [salvoFeedback, setSalvoFeedback] = useState(false);
+  const [salvoNuvemFeedback, setSalvoNuvemFeedback] = useState<string | null>(null);
+  const [erroLocal, setErroLocal] = useState<string | null>(null);
+  const [salvandoNuvem, setSalvandoNuvem] = useState(false);
+  const [confirmandoExclusaoId, setConfirmandoExclusaoId] = useState<string | null>(null);
   const [logoPreview, setLogoPreview] = useState<string | undefined>(empresa.logotipoUrl);
 
+  useEffect(() => {
+    setFormData({ ...empresa });
+    setLogoPreview(empresa.logotipoUrl);
+  }, [empresa]);
+
   const handleChange = (field: keyof Empresa, value: any) => {
+    setErroLocal(null);
     setFormData(prev => ({
       ...prev,
       [field]: value
@@ -52,21 +95,23 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
     return `${limpo.slice(0, 2)}.${limpo.slice(2, 5)}.${limpo.slice(5, 8)}/${limpo.slice(8, 12)}-${limpo.slice(12, 14)}`;
   };
 
-  // Upload do Logotipo com conversão para Base64 (salvo localmente)
-  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Upload do Logotipo com compactação automática para compatibilidade com Firestore (< 1 MB)
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 2 * 1024 * 1024) {
-        alert('O arquivo de imagem deve ter no máximo 2MB.');
-        return;
-      }
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const base64String = reader.result as string;
-        setLogoPreview(base64String);
-        setFormData(prev => ({ ...prev, logotipoUrl: base64String }));
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+    setErroLocal(null);
+
+    if (file.size > 5 * 1024 * 1024) {
+      setErroLocal('O arquivo de imagem deve ter no máximo 5 MB.');
+      return;
+    }
+
+    try {
+      const logoCompactado = await compactarLogotipoParaFirestore(file);
+      setLogoPreview(logoCompactado);
+      setFormData(prev => ({ ...prev, logotipoUrl: logoCompactado }));
+    } catch (err) {
+      setErroLocal(err instanceof Error ? err.message : 'Falha ao processar o logotipo.');
     }
   };
 
@@ -75,14 +120,87 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
     setFormData(prev => ({ ...prev, logotipoUrl: undefined }));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleNovaEmpresa = () => {
+    setErroLocal(null);
+    setSalvoNuvemFeedback(null);
+    const nova: Empresa = {
+      id: gerarIdEmpresaValido(`EMP-${Date.now()}`),
+      cnpj: '',
+      razaoSocial: '',
+      nomeFantasia: '',
+      inscricaoEstadual: '',
+      inscricaoMunicipal: '',
+      uf: 'SP',
+      municipio: '',
+      codigoMunicipioIBGE: '3550308',
+      regimeTributario: 'LUCRO_REAL',
+      cnae: '',
+      perfilSped: 'A',
+      dataInicioAtividades: new Date().toISOString().slice(0, 10),
+      aliquotaIcmsPadrao: 18,
+      aproveitamentoCreditoInsumos: 100
+    };
+    setFormData(nova);
+    setLogoPreview(undefined);
+  };
+
+  const handleSelecionarEmpresaNuvem = (emp: EmpresaFirestoreRecord) => {
+    setErroLocal(null);
+    setSalvoNuvemFeedback(null);
+    setEmpresa(emp);
+    if (onSave) {
+      onSave(emp);
+    }
+  };
+
+  const handleSalvarApenasNuvem = async (comoNovo = false) => {
+    if (!onSaveNuvem || !firebaseUser) return;
+    setErroLocal(null);
+    setSalvoNuvemFeedback(null);
+    setSalvandoNuvem(true);
+    try {
+      const salvo = await onSaveNuvem(formData, comoNovo);
+      if (salvo) {
+        setFormData(salvo);
+        setLogoPreview(salvo.logotipoUrl);
+        setSalvoNuvemFeedback(
+          comoNovo
+            ? 'Nova empresa cadastrada no Firebase com sucesso!'
+            : 'Cadastro sincronizado no Firebase com sucesso!'
+        );
+        setTimeout(() => setSalvoNuvemFeedback(null), 3500);
+      }
+    } catch (err) {
+      setErroLocal(err instanceof Error ? err.message : 'Erro ao salvar empresa no Firebase.');
+    } finally {
+      setSalvandoNuvem(false);
+    }
+  };
+
+  const handleConfirmarExclusao = async (empresaId: string) => {
+    if (!onDeleteNuvem) return;
+    setErroLocal(null);
+    try {
+      await onDeleteNuvem(empresaId);
+      setConfirmandoExclusaoId(null);
+    } catch (err) {
+      setErroLocal(err instanceof Error ? err.message : 'Erro ao excluir empresa do Firebase.');
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErroLocal(null);
     setEmpresa(formData);
     if (onSave) {
       onSave(formData);
     }
     setSalvoFeedback(true);
     setTimeout(() => setSalvoFeedback(false), 3000);
+
+    if (firebaseUser && onSaveNuvem) {
+      await handleSalvarApenasNuvem(false);
+    }
   };
 
   return (
@@ -124,6 +242,194 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
             <span>Ficha Cadastral</span>
           </button>
         </div>
+      </div>
+
+      {/* Painel de Cadastros na Nuvem (Firebase Firestore) */}
+      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center shrink-0">
+              <Cloud className="w-5 h-5 text-amber-600" />
+            </div>
+            <div>
+              <h3 className="font-bold text-slate-900 text-sm">
+                Cadastros de Empresas na Nuvem (Firebase Firestore)
+              </h3>
+              <p className="text-xs text-slate-500">
+                Guarde múltiplas empresas na sua conta Google e acesse de qualquer dispositivo com segurança.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {!authReady ? (
+              <span className="text-xs text-slate-500">Verificando sessão...</span>
+            ) : firebaseUser ? (
+              <>
+                <span className="text-xs font-semibold text-slate-700 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200">
+                  {firebaseUser.email || firebaseUser.displayName}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleNovaEmpresa}
+                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg flex items-center gap-1.5 transition"
+                >
+                  <PlusCircle className="w-3.5 h-3.5" />
+                  <span>Nova Empresa</span>
+                </button>
+                {onReloadNuvem && (
+                  <button
+                    type="button"
+                    onClick={onReloadNuvem}
+                    disabled={carregandoEmpresasNuvem}
+                    className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg border border-slate-300 flex items-center gap-1.5 transition"
+                    title="Atualizar lista do Firebase"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${carregandoEmpresasNuvem ? 'animate-spin' : ''}`} />
+                    <span>Atualizar</span>
+                  </button>
+                )}
+                {onLogoutFirebase && (
+                  <button
+                    type="button"
+                    onClick={onLogoutFirebase}
+                    className="px-3 py-1.5 bg-white hover:bg-rose-50 text-rose-700 text-xs font-semibold rounded-lg border border-rose-200 flex items-center gap-1.5 transition"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Sair</span>
+                  </button>
+                )}
+              </>
+            ) : (
+              onLoginGoogle && (
+                <button
+                  type="button"
+                  onClick={onLoginGoogle}
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl flex items-center gap-2 shadow-sm transition"
+                >
+                  <LogIn className="w-4 h-4 text-emerald-400" />
+                  <span>Entrar com Google para Salvar no Firebase</span>
+                </button>
+              )
+            )}
+          </div>
+        </div>
+
+        {(erroLocal || erroFirebase) && (
+          <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <span>{erroLocal || erroFirebase}</span>
+          </div>
+        )}
+
+        {salvoNuvemFeedback && (
+          <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 font-semibold flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>{salvoNuvemFeedback}</span>
+          </div>
+        )}
+
+        {firebaseUser && (
+          <div className="space-y-3">
+            {carregandoEmpresasNuvem ? (
+              <div className="text-xs text-slate-500 py-3">
+                Carregando empresas salvas no Firebase...
+              </div>
+            ) : empresasNuvem.length === 0 ? (
+              <div className="p-4 bg-slate-50 border border-dashed border-slate-300 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="text-xs text-slate-600">
+                  Nenhuma empresa salva no Firebase ainda. Preencha os dados abaixo e salve para gravar seu primeiro cadastro na nuvem.
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleSalvarApenasNuvem(false)}
+                  disabled={salvandoNuvem}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shrink-0 transition"
+                >
+                  {salvandoNuvem ? 'Salvando...' : 'Salvar Empresa Atual no Firebase'}
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {empresasNuvem.map(item => {
+                  const ativa = item.id === formData.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className={`p-3.5 rounded-xl border transition flex flex-col justify-between gap-3 ${
+                        ativa
+                          ? 'bg-emerald-50/70 border-emerald-400 shadow-xs'
+                          : 'bg-slate-50 border-slate-200 hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="font-bold text-xs text-slate-900 line-clamp-1">
+                            {item.nomeFantasia || item.razaoSocial}
+                          </div>
+                          {ativa && (
+                            <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded border border-emerald-300 shrink-0 flex items-center gap-1">
+                              <Check className="w-3 h-3" />
+                              Ativa
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-600 line-clamp-1">
+                          {item.razaoSocial}
+                        </div>
+                        <div className="text-[11px] font-mono text-slate-500">
+                          {item.cnpj} • {item.municipio}/{item.uf}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/70">
+                        <button
+                          type="button"
+                          onClick={() => handleSelecionarEmpresaNuvem(item)}
+                          className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition ${
+                            ativa
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-300'
+                          }`}
+                        >
+                          {ativa ? 'Em Edição' : 'Selecionar'}
+                        </button>
+
+                        {confirmandoExclusaoId === item.id ? (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleConfirmarExclusao(item.id)}
+                              className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold rounded-lg transition"
+                            >
+                              Confirmar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmandoExclusaoId(null)}
+                              className="px-2 py-1 bg-slate-200 hover:bg-slate-300 text-slate-700 text-[11px] font-semibold rounded-lg transition"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmandoExclusaoId(item.id)}
+                            className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition"
+                            title="Excluir cadastro do Firebase"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Formulário Principal */}
@@ -212,6 +518,7 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
               <input
                 type="text"
                 required
+                maxLength={EMPRESA_LIMITS.razaoSocialMaxLength}
                 value={formData.razaoSocial}
                 onChange={e => handleChange('razaoSocial', e.target.value)}
                 placeholder="Ex: SILVA & OLIVEIRA COMERCIO LTDA"
@@ -223,6 +530,7 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
               <label className="font-bold text-slate-700">Nome Fantasia (Título do Estabelecimento)</label>
               <input
                 type="text"
+                maxLength={EMPRESA_LIMITS.nomeFantasiaMaxLength}
                 value={formData.nomeFantasia}
                 onChange={e => handleChange('nomeFantasia', e.target.value)}
                 placeholder="Ex: SILVA COMERCIAL"
@@ -235,10 +543,11 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
               <input
                 type="text"
                 required
+                minLength={EMPRESA_LIMITS.cnpjMinLength}
+                maxLength={EMPRESA_LIMITS.cnpjMaxLength}
                 value={formData.cnpj}
                 onChange={e => handleChange('cnpj', formatarCnpj(e.target.value))}
                 placeholder="00.000.000/0000-00"
-                maxLength={18}
                 className="w-full p-2.5 rounded-lg border border-slate-300 font-mono font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
               />
             </div>
@@ -248,6 +557,7 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
               <input
                 type="text"
                 required
+                maxLength={EMPRESA_LIMITS.inscricaoEstadualMaxLength}
                 value={formData.inscricaoEstadual}
                 onChange={e => handleChange('inscricaoEstadual', e.target.value)}
                 placeholder="Ex: 115.345.678.110"
@@ -259,6 +569,7 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
               <label className="font-bold text-slate-700">Inscrição Municipal (IM)</label>
               <input
                 type="text"
+                maxLength={EMPRESA_LIMITS.inscricaoMunicipalMaxLength}
                 value={formData.inscricaoMunicipal || ''}
                 onChange={e => handleChange('inscricaoMunicipal', e.target.value)}
                 placeholder="Ex: 987.654-3"
@@ -281,6 +592,7 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
               </div>
               <input
                 type="text"
+                maxLength={EMPRESA_LIMITS.cnaeMaxLength}
                 value={formData.cnae}
                 onChange={e => handleChange('cnae', e.target.value)}
                 placeholder="Ex: 4649-4/08 - Comércio Atacadista"
@@ -307,6 +619,7 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
               <label className="font-bold text-slate-700">Logradouro (Rua, Avenida, Rodovia)</label>
               <input
                 type="text"
+                maxLength={EMPRESA_LIMITS.logradouroMaxLength}
                 value={formData.logradouro || ''}
                 onChange={e => handleChange('logradouro', e.target.value)}
                 placeholder="Ex: Avenida Paulista"
@@ -318,6 +631,7 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
               <label className="font-bold text-slate-700">Número</label>
               <input
                 type="text"
+                maxLength={EMPRESA_LIMITS.numeroMaxLength}
                 value={formData.numero || ''}
                 onChange={e => handleChange('numero', e.target.value)}
                 placeholder="Ex: 1500"
@@ -329,6 +643,7 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
               <label className="font-bold text-slate-700">Complemento</label>
               <input
                 type="text"
+                maxLength={EMPRESA_LIMITS.complementoMaxLength}
                 value={formData.complemento || ''}
                 onChange={e => handleChange('complemento', e.target.value)}
                 placeholder="Ex: Andar 10, Sala 102"
@@ -340,6 +655,7 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
               <label className="font-bold text-slate-700">Bairro</label>
               <input
                 type="text"
+                maxLength={EMPRESA_LIMITS.bairroMaxLength}
                 value={formData.bairro || ''}
                 onChange={e => handleChange('bairro', e.target.value)}
                 placeholder="Ex: Bela Vista"
@@ -352,6 +668,7 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
               <input
                 type="text"
                 required
+                maxLength={EMPRESA_LIMITS.municipioMaxLength}
                 value={formData.municipio}
                 onChange={e => handleChange('municipio', e.target.value)}
                 placeholder="Ex: SÃO PAULO"
@@ -376,6 +693,7 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
               <label className="font-bold text-slate-700">CEP</label>
               <input
                 type="text"
+                maxLength={EMPRESA_LIMITS.cepMaxLength}
                 value={formData.cep || ''}
                 onChange={e => handleChange('cep', e.target.value)}
                 placeholder="00000-000"
@@ -429,11 +747,54 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
               <input
                 type="number"
                 step="0.5"
-                value={formData.aliquotaIcmsPadrao || 18}
+                min={0}
+                max={100}
+                value={formData.aliquotaIcmsPadrao ?? 18}
                 onChange={e => handleChange('aliquotaIcmsPadrao', Number(e.target.value))}
                 placeholder="18"
                 className="w-full p-2.5 rounded-lg border border-slate-300 font-bold focus:ring-2 focus:ring-emerald-500 focus:outline-none"
               />
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-bold text-slate-700">Alíquota Padrão IBS — LC 214/2025 (%)</label>
+              <input
+                type="number"
+                step="0.05"
+                min={0}
+                max={100}
+                value={formData.aliquotaIbsPadrao ?? 0.1}
+                onChange={e => handleChange('aliquotaIbsPadrao', Number(e.target.value))}
+                placeholder="0.10"
+                className="w-full p-2.5 rounded-lg border border-slate-300 font-mono font-bold focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-bold text-slate-700">Alíquota Padrão CBS — LC 214/2025 (%)</label>
+              <input
+                type="number"
+                step="0.05"
+                min={0}
+                max={100}
+                value={formData.aliquotaCbsPadrao ?? 0.9}
+                onChange={e => handleChange('aliquotaCbsPadrao', Number(e.target.value))}
+                placeholder="0.90"
+                className="w-full p-2.5 rounded-lg border border-slate-300 font-mono font-bold focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-bold text-slate-700">Ano Base Transição Reforma (IBS/CBS)</label>
+              <select
+                value={formData.anoTransicaoReforma ?? 2026}
+                onChange={e => handleChange('anoTransicaoReforma', Number(e.target.value))}
+                className="w-full p-2.5 rounded-lg border border-slate-300 font-bold focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-white"
+              >
+                {[2026, 2027, 2028, 2029, 2030, 2031, 2032, 2033].map(ano => (
+                  <option key={ano} value={ano}>{ano}</option>
+                ))}
+              </select>
             </div>
 
             <div className="space-y-1">
@@ -442,6 +803,7 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
                 <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
                 <input
                   type="email"
+                  maxLength={EMPRESA_LIMITS.emailContatoMaxLength}
                   value={formData.emailContato || ''}
                   onChange={e => handleChange('emailContato', e.target.value)}
                   placeholder="fiscal@empresa.com.br"
@@ -456,6 +818,7 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
                 <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
                 <input
                   type="text"
+                  maxLength={EMPRESA_LIMITS.telefoneContatoMaxLength}
                   value={formData.telefoneContato || ''}
                   onChange={e => handleChange('telefoneContato', e.target.value)}
                   placeholder="(11) 3250-8000"
@@ -468,6 +831,7 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
               <label className="font-bold text-slate-700">Início das Atividades</label>
               <input
                 type="date"
+                maxLength={EMPRESA_LIMITS.dataInicioAtividadesMaxLength}
                 value={formData.dataInicioAtividades}
                 onChange={e => handleChange('dataInicioAtividades', e.target.value)}
                 className="w-full p-2.5 rounded-lg border border-slate-300 font-mono focus:ring-2 focus:ring-emerald-500 focus:outline-none"
@@ -489,12 +853,13 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-3 w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
             <button
               type="button"
               onClick={() => {
                 setFormData({ ...empresa });
                 setLogoPreview(empresa.logotipoUrl);
+                setErroLocal(null);
               }}
               className="px-4 py-2.5 text-xs font-semibold text-slate-600 hover:text-slate-900 border border-slate-300 rounded-xl hover:bg-slate-100 transition flex items-center gap-1.5"
             >
@@ -502,12 +867,31 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
               Descartar
             </button>
 
+            {firebaseUser && onSaveNuvem && (
+              <button
+                type="button"
+                disabled={salvandoNuvem}
+                onClick={() => handleSalvarApenasNuvem(true)}
+                className="px-4 py-2.5 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold rounded-xl shadow-sm transition flex items-center gap-1.5"
+              >
+                <PlusCircle className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Salvar como Nova no Firebase</span>
+              </button>
+            )}
+
             <button
               type="submit"
+              disabled={salvandoNuvem}
               className="flex-1 sm:flex-initial px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-md transition flex items-center justify-center gap-2"
             >
               <Save className="w-4 h-4 text-emerald-200" />
-              <span>Salvar Dados da Empresa</span>
+              <span>
+                {salvandoNuvem
+                  ? 'Salvando no Firebase...'
+                  : firebaseUser
+                  ? 'Salvar Local + Firebase'
+                  : 'Salvar Dados da Empresa'}
+              </span>
             </button>
           </div>
         </div>

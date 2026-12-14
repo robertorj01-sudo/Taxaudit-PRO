@@ -31,6 +31,9 @@ export interface Empresa {
   cep?: string;
   aliquotaIcmsPadrao?: number;
   aproveitamentoCreditoInsumos?: number;
+  aliquotaIbsPadrao?: number;
+  aliquotaCbsPadrao?: number;
+  anoTransicaoReforma?: number;
 }
 
 export type PerfilUsuarioApp =
@@ -783,3 +786,92 @@ export interface CruzamentoCfopEntrada {
   direitoCreditoIbsCbs: boolean;
   justificativaNormativa: string;
 }
+
+export type StatusConciliacaoFiscal =
+  | 'CONCILIADO'
+  | 'DIVERGENCIA_VALOR_ALIQUOTA'
+  | 'SO_BASE_INTERNA'
+  | 'SO_BASE_OFICIAL';
+
+export interface DocumentoFiscalNormalizado {
+  chaveAcesso: string;
+  numero: string;
+  serie: string;
+  tipoDocumento: string;
+  dataEmissao: string;
+  emitenteCnpj: string;
+  emitenteRazao: string;
+  destinatarioCnpj: string;
+  cfop: string;
+  cst: string;
+  valorTotal: number;
+  baseCalculo: number;
+  icms: number;
+  ipi: number;
+  pis: number;
+  cofins: number;
+  ibs: number;
+  cbs: number;
+  origem: 'ERP_INTERNO' | 'BASE_OFICIAL';
+}
+
+export interface ItemConciliacaoFiscal {
+  id: string;
+  chaveAcesso: string;
+  numero: string;
+  serie: string;
+  tipoDocumento: string;
+  dataEmissao: string;
+  emitenteCnpj: string;
+  emitenteRazao: string;
+  destinatarioCnpj: string;
+  cfopInterno: string;
+  cfopOficial: string;
+  cstInterno: string;
+  cstOficial: string;
+  statusConciliacao: StatusConciliacaoFiscal;
+  valorTotalInterno: number;
+  valorTotalOficial: number;
+  diferencaTotal: number;
+  baseCalculoInterna: number;
+  baseCalculoOficial: number;
+  icmsInterno: number;
+  icmsOficial: number;
+  ipiInterno: number;
+  ipiOficial: number;
+  pisInterno: number;
+  pisOficial: number;
+  cofinsInterno: number;
+  cofinsOficial: number;
+  ibsInterno: number;
+  ibsOficial: number;
+  cbsInterno: number;
+  cbsOficial: number;
+  divergencias: string[];
+}
+
+export interface LoteConciliacaoFiscal {
+  id: string;
+  ownerId?: string;
+  empresaId: string;
+  cnpj: string;
+  competencia: string;
+  regimeTributario: RegimeTributario;
+  anoReforma: number;
+  fonteOficial: string;
+  totalInterno: number;
+  totalOficial: number;
+  diferencaValor: number;
+  totalIcmsInterno: number;
+  totalIcmsOficial: number;
+  totalIbsInterno: number;
+  totalIbsOficial: number;
+  totalCbsInterno: number;
+  totalCbsOficial: number;
+  qtdConciliados: number;
+  qtdDivergentes: number;
+  qtdSoInterna: number;
+  qtdSoOficial: number;
+  dataCriacao?: string;
+}
+

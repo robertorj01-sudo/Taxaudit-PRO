@@ -1,0 +1,569 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Global Hardened Primitives
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && isEmailVerified() && request.auth.uid == userId;
+    }
+
+    // =========================================================================
+    // Validation Blueprint: Empresa
+    // =========================================================================
+    function isValidEmpresa(data) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'cnpj',
+          'razaoSocial',
+          'nomeFantasia',
+          'inscricaoEstadual',
+          'uf',
+          'municipio',
+          'codigoMunicipioIBGE',
+          'regimeTributario',
+          'cnae',
+          'perfilSped',
+          'dataInicioAtividades',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'cnpj',
+          'razaoSocial',
+          'nomeFantasia',
+          'inscricaoEstadual',
+          'inscricaoMunicipal',
+          'uf',
+          'municipio',
+          'codigoMunicipioIBGE',
+          'regimeTributario',
+          'cnae',
+          'perfilSped',
+          'dataInicioAtividades',
+          'logotipoUrl',
+          'emailContato',
+          'telefoneContato',
+          'logradouro',
+          'numero',
+          'complemento',
+          'bairro',
+          'cep',
+          'aliquotaIcmsPadrao',
+          'aproveitamentoCreditoInsumos',
+          'aliquotaIbsPadrao',
+          'aliquotaCbsPadrao',
+          'anoTransicaoReforma',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.cnpj is string
+        && data.cnpj.size() >= 14
+        && data.cnpj.size() <= 18
+        && data.razaoSocial is string
+        && data.razaoSocial.size() >= 1
+        && data.razaoSocial.size() <= 200
+        && data.nomeFantasia is string
+        && data.nomeFantasia.size() <= 200
+        && data.inscricaoEstadual is string
+        && data.inscricaoEstadual.size() >= 1
+        && data.inscricaoEstadual.size() <= 40
+        && (!('inscricaoMunicipal' in data) || (data.inscricaoMunicipal is string && data.inscricaoMunicipal.size() <= 40))
+        && data.uf is string
+        && data.uf.size() == 2
+        && data.uf.matches('^[A-Z]{2}$')
+        && data.municipio is string
+        && data.municipio.size() >= 1
+        && data.municipio.size() <= 120
+        && data.codigoMunicipioIBGE is string
+        && data.codigoMunicipioIBGE.size() <= 10
+        && data.regimeTributario is string
+        && data.regimeTributario in ['SIMPLES_NACIONAL', 'LUCRO_PRESUMIDO', 'LUCRO_REAL']
+        && data.cnae is string
+        && data.cnae.size() <= 160
+        && data.perfilSped is string
+        && data.perfilSped in ['A', 'B', 'C']
+        && data.dataInicioAtividades is string
+        && data.dataInicioAtividades.size() <= 20
+        && (!('logotipoUrl' in data) || (data.logotipoUrl is string && data.logotipoUrl.size() <= 400000))
+        && (!('emailContato' in data) || (data.emailContato is string && data.emailContato.size() <= 160))
+        && (!('telefoneContato' in data) || (data.telefoneContato is string && data.telefoneContato.size() <= 40))
+        && (!('logradouro' in data) || (data.logradouro is string && data.logradouro.size() <= 200))
+        && (!('numero' in data) || (data.numero is string && data.numero.size() <= 30))
+        && (!('complemento' in data) || (data.complemento is string && data.complemento.size() <= 120))
+        && (!('bairro' in data) || (data.bairro is string && data.bairro.size() <= 120))
+        && (!('cep' in data) || (data.cep is string && data.cep.size() <= 12))
+        && (!('aliquotaIcmsPadrao' in data) || (data.aliquotaIcmsPadrao is number && data.aliquotaIcmsPadrao >= 0 && data.aliquotaIcmsPadrao <= 100))
+        && (!('aproveitamentoCreditoInsumos' in data) || (data.aproveitamentoCreditoInsumos is number && data.aproveitamentoCreditoInsumos >= 0 && data.aproveitamentoCreditoInsumos <= 100))
+        && (!('aliquotaIbsPadrao' in data) || (data.aliquotaIbsPadrao is number && data.aliquotaIbsPadrao >= 0 && data.aliquotaIbsPadrao <= 100))
+        && (!('aliquotaCbsPadrao' in data) || (data.aliquotaCbsPadrao is number && data.aliquotaCbsPadrao >= 0 && data.aliquotaCbsPadrao <= 100))
+        && (!('anoTransicaoReforma' in data) || (data.anoTransicaoReforma is number && data.anoTransicaoReforma >= 2026 && data.anoTransicaoReforma <= 2033))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isEmpresaProfileUpdate() {
+      return isOwner(existing().ownerId)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'cnpj',
+          'razaoSocial',
+          'nomeFantasia',
+          'inscricaoEstadual',
+          'inscricaoMunicipal',
+          'uf',
+          'municipio',
+          'codigoMunicipioIBGE',
+          'regimeTributario',
+          'cnae',
+          'perfilSped',
+          'dataInicioAtividades',
+          'logotipoUrl',
+          'emailContato',
+          'telefoneContato',
+          'logradouro',
+          'numero',
+          'complemento',
+          'bairro',
+          'cep',
+          'aliquotaIcmsPadrao',
+          'aproveitamentoCreditoInsumos',
+          'aliquotaIbsPadrao',
+          'aliquotaCbsPadrao',
+          'anoTransicaoReforma',
+          'updatedAt'
+        ]);
+    }
+
+    // =========================================================================
+    // Validation Blueprint: LoteConciliacao
+    // =========================================================================
+    function isValidLoteConciliacao(data) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'empresaId',
+          'cnpj',
+          'competencia',
+          'regimeTributario',
+          'anoReforma',
+          'fonteOficial',
+          'totalInterno',
+          'totalOficial',
+          'diferencaValor',
+          'totalIcmsInterno',
+          'totalIcmsOficial',
+          'totalIbsInterno',
+          'totalIbsOficial',
+          'totalCbsInterno',
+          'totalCbsOficial',
+          'qtdConciliados',
+          'qtdDivergentes',
+          'qtdSoInterna',
+          'qtdSoOficial',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'empresaId',
+          'cnpj',
+          'competencia',
+          'regimeTributario',
+          'anoReforma',
+          'fonteOficial',
+          'totalInterno',
+          'totalOficial',
+          'diferencaValor',
+          'totalIcmsInterno',
+          'totalIcmsOficial',
+          'totalIbsInterno',
+          'totalIbsOficial',
+          'totalCbsInterno',
+          'totalCbsOficial',
+          'qtdConciliados',
+          'qtdDivergentes',
+          'qtdSoInterna',
+          'qtdSoOficial',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && isValidId(data.empresaId)
+        && data.cnpj is string
+        && data.cnpj.size() >= 14
+        && data.cnpj.size() <= 18
+        && data.competencia is string
+        && data.competencia.size() == 7
+        && data.competencia.matches('^\\d{4}-\\d{2}$')
+        && data.regimeTributario is string
+        && data.regimeTributario in ['SIMPLES_NACIONAL', 'LUCRO_PRESUMIDO', 'LUCRO_REAL']
+        && data.anoReforma is number
+        && data.anoReforma >= 2026
+        && data.anoReforma <= 2033
+        && data.fonteOficial is string
+        && data.fonteOficial.size() >= 1
+        && data.fonteOficial.size() <= 120
+        && data.totalInterno is number
+        && data.totalOficial is number
+        && data.diferencaValor is number
+        && data.totalIcmsInterno is number
+        && data.totalIcmsOficial is number
+        && data.totalIbsInterno is number
+        && data.totalIbsOficial is number
+        && data.totalCbsInterno is number
+        && data.totalCbsOficial is number
+        && data.qtdConciliados is number && data.qtdConciliados >= 0
+        && data.qtdDivergentes is number && data.qtdDivergentes >= 0
+        && data.qtdSoInterna is number && data.qtdSoInterna >= 0
+        && data.qtdSoOficial is number && data.qtdSoOficial >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isLoteUpdate() {
+      return isOwner(existing().ownerId)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'fonteOficial',
+          'totalInterno',
+          'totalOficial',
+          'diferencaValor',
+          'totalIcmsInterno',
+          'totalIcmsOficial',
+          'totalIbsInterno',
+          'totalIbsOficial',
+          'totalCbsInterno',
+          'totalCbsOficial',
+          'qtdConciliados',
+          'qtdDivergentes',
+          'qtdSoInterna',
+          'qtdSoOficial',
+          'updatedAt'
+        ]);
+    }
+
+    // =========================================================================
+    // Validation Blueprint: ItemConciliacao
+    // =========================================================================
+    function isValidItemConciliacao(data) {
+      return data.keys().hasAll([
+          'id',
+          'loteId',
+          'ownerId',
+          'chaveAcesso',
+          'numero',
+          'serie',
+          'tipoDocumento',
+          'dataEmissao',
+          'emitenteCnpj',
+          'emitenteRazao',
+          'destinatarioCnpj',
+          'cfopInterno',
+          'cfopOficial',
+          'cstInterno',
+          'cstOficial',
+          'statusConciliacao',
+          'valorTotalInterno',
+          'valorTotalOficial',
+          'diferencaTotal',
+          'baseCalculoInterna',
+          'baseCalculoOficial',
+          'icmsInterno',
+          'icmsOficial',
+          'ipiInterno',
+          'ipiOficial',
+          'pisInterno',
+          'pisOficial',
+          'cofinsInterno',
+          'cofinsOficial',
+          'ibsInterno',
+          'ibsOficial',
+          'cbsInterno',
+          'cbsOficial',
+          'divergencias',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'loteId',
+          'ownerId',
+          'chaveAcesso',
+          'numero',
+          'serie',
+          'tipoDocumento',
+          'dataEmissao',
+          'emitenteCnpj',
+          'emitenteRazao',
+          'destinatarioCnpj',
+          'cfopInterno',
+          'cfopOficial',
+          'cstInterno',
+          'cstOficial',
+          'statusConciliacao',
+          'valorTotalInterno',
+          'valorTotalOficial',
+          'diferencaTotal',
+          'baseCalculoInterna',
+          'baseCalculoOficial',
+          'icmsInterno',
+          'icmsOficial',
+          'ipiInterno',
+          'ipiOficial',
+          'pisInterno',
+          'pisOficial',
+          'cofinsInterno',
+          'cofinsOficial',
+          'ibsInterno',
+          'ibsOficial',
+          'cbsInterno',
+          'cbsOficial',
+          'divergencias',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.loteId)
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.chaveAcesso is string && data.chaveAcesso.size() <= 60
+        && data.numero is string && data.numero.size() <= 30
+        && data.serie is string && data.serie.size() <= 20
+        && data.tipoDocumento is string && data.tipoDocumento.size() <= 20
+        && data.dataEmissao is string && data.dataEmissao.size() <= 30
+        && data.emitenteCnpj is string && data.emitenteCnpj.size() <= 20
+        && data.emitenteRazao is string && data.emitenteRazao.size() <= 200
+        && data.destinatarioCnpj is string && data.destinatarioCnpj.size() <= 20
+        && data.cfopInterno is string && data.cfopInterno.size() <= 10
+        && data.cfopOficial is string && data.cfopOficial.size() <= 10
+        && data.cstInterno is string && data.cstInterno.size() <= 10
+        && data.cstOficial is string && data.cstOficial.size() <= 10
+        && data.statusConciliacao is string
+        && data.statusConciliacao in ['CONCILIADO', 'DIVERGENCIA_VALOR_ALIQUOTA', 'SO_BASE_INTERNA', 'SO_BASE_OFICIAL']
+        && data.valorTotalInterno is number
+        && data.valorTotalOficial is number
+        && data.diferencaTotal is number
+        && data.baseCalculoInterna is number
+        && data.baseCalculoOficial is number
+        && data.icmsInterno is number
+        && data.icmsOficial is number
+        && data.ipiInterno is number
+        && data.ipiOficial is number
+        && data.pisInterno is number
+        && data.pisOficial is number
+        && data.cofinsInterno is number
+        && data.cofinsOficial is number
+        && data.ibsInterno is number
+        && data.ibsOficial is number
+        && data.cbsInterno is number
+        && data.cbsOficial is number
+        && data.divergencias is list
+        && data.divergencias.size() <= 15
+        && (data.divergencias.size() == 0 || (data.divergencias[0] is string && data.divergencias[0].size() <= 300))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isItemUpdate() {
+      return isOwner(existing().ownerId)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'statusConciliacao',
+          'cfopInterno',
+          'cfopOficial',
+          'cstInterno',
+          'cstOficial',
+          'valorTotalInterno',
+          'valorTotalOficial',
+          'diferencaTotal',
+          'baseCalculoInterna',
+          'baseCalculoOficial',
+          'icmsInterno',
+          'icmsOficial',
+          'ipiInterno',
+          'ipiOficial',
+          'pisInterno',
+          'pisOficial',
+          'cofinsInterno',
+          'cofinsOficial',
+          'ibsInterno',
+          'ibsOficial',
+          'cbsInterno',
+          'cbsOficial',
+          'divergencias',
+          'updatedAt'
+        ]);
+    }
+
+    // =========================================================================
+    // Collection: /empresas/{empresaId}
+    // =========================================================================
+    match /empresas/{empresaId} {
+      allow get: if isSignedIn()
+        && isEmailVerified()
+        && isValidId(empresaId)
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isSignedIn()
+        && isEmailVerified()
+        && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && isEmailVerified()
+        && isValidId(empresaId)
+        && isValidEmpresa(incoming())
+        && incoming().id == empresaId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isEmailVerified()
+        && isValidId(empresaId)
+        && isValidEmpresa(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isEmpresaProfileUpdate();
+
+      allow delete: if isSignedIn()
+        && isEmailVerified()
+        && isValidId(empresaId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // =========================================================================
+    // Collection: /lotes_conciliacao/{loteId}
+    // =========================================================================
+    match /lotes_conciliacao/{loteId} {
+      allow get: if isSignedIn()
+        && isEmailVerified()
+        && isValidId(loteId)
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isSignedIn()
+        && isEmailVerified()
+        && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && isEmailVerified()
+        && isValidId(loteId)
+        && isValidLoteConciliacao(incoming())
+        && incoming().id == loteId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/empresas/$(incoming().empresaId))
+        && get(/databases/$(database)/documents/empresas/$(incoming().empresaId)).data.ownerId == request.auth.uid;
+
+      allow update: if isSignedIn()
+        && isEmailVerified()
+        && isValidId(loteId)
+        && isValidLoteConciliacao(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().id == existing().id
+        && incoming().empresaId == existing().empresaId
+        && incoming().cnpj == existing().cnpj
+        && incoming().competencia == existing().competencia
+        && incoming().regimeTributario == existing().regimeTributario
+        && incoming().anoReforma == existing().anoReforma
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isLoteUpdate();
+
+      allow delete: if isSignedIn()
+        && isEmailVerified()
+        && isValidId(loteId)
+        && existing().ownerId == request.auth.uid;
+
+      // Subcollection: /lotes_conciliacao/{loteId}/itens/{itemId} (Master Gate)
+      match /itens/{itemId} {
+        allow get: if isSignedIn()
+          && isEmailVerified()
+          && isValidId(loteId)
+          && isValidId(itemId)
+          && existing().ownerId == request.auth.uid
+          && get(/databases/$(database)/documents/lotes_conciliacao/$(loteId)).data.ownerId == request.auth.uid;
+
+        allow list: if isSignedIn()
+          && isEmailVerified()
+          && isValidId(loteId)
+          && resource.data.ownerId == request.auth.uid
+          && get(/databases/$(database)/documents/lotes_conciliacao/$(loteId)).data.ownerId == request.auth.uid;
+
+        allow create: if isSignedIn()
+          && isEmailVerified()
+          && isValidId(loteId)
+          && isValidId(itemId)
+          && isValidItemConciliacao(incoming())
+          && incoming().id == itemId
+          && incoming().loteId == loteId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && getAfter(/databases/$(database)/documents/lotes_conciliacao/$(loteId)).data.ownerId == request.auth.uid;
+
+        allow update: if isSignedIn()
+          && isEmailVerified()
+          && isValidId(loteId)
+          && isValidId(itemId)
+          && isValidItemConciliacao(incoming())
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().loteId == existing().loteId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && get(/databases/$(database)/documents/lotes_conciliacao/$(loteId)).data.ownerId == request.auth.uid
+          && isItemUpdate();
+
+        allow delete: if isSignedIn()
+          && isEmailVerified()
+          && isValidId(loteId)
+          && isValidId(itemId)
+          && existing().ownerId == request.auth.uid
+          && get(/databases/$(database)/documents/lotes_conciliacao/$(loteId)).data.ownerId == request.auth.uid;
+      }
+    }
+  }
+}

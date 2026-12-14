@@ -5,10 +5,13 @@
     visibility: hidden;
   }
   #danfe-print-area,
-  #danfe-print-area * {
+  #danfe-print-area *,
+  #conciliacao-print-area,
+  #conciliacao-print-area * {
     visibility: visible;
   }
-  #danfe-print-area {
+  #danfe-print-area,
+  #conciliacao-print-area {
     position: absolute;
     left: 0;
     top: 0;

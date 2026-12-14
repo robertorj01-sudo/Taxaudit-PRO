@@ -1,0 +1,414 @@
+{
+  "entities": {
+    "Empresa": {
+      "title": "Empresa",
+      "description": "Cadastro fiscal, cadastral, parâmetros tributários e identidade visual de uma empresa gerenciada no sistema.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Identificador único da empresa (igual ao ID do documento).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "UID do usuário autenticado proprietário do cadastro da empresa.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "cnpj": {
+          "type": "string",
+          "description": "CNPJ da empresa formatado ou numérico.",
+          "minLength": 14,
+          "maxLength": 18
+        },
+        "razaoSocial": {
+          "type": "string",
+          "description": "Razão social oficial registrada na Receita Federal.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "nomeFantasia": {
+          "type": "string",
+          "description": "Nome fantasia do estabelecimento.",
+          "maxLength": 200
+        },
+        "inscricaoEstadual": {
+          "type": "string",
+          "description": "Inscrição Estadual da empresa.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "inscricaoMunicipal": {
+          "type": "string",
+          "description": "Inscrição Municipal da empresa.",
+          "maxLength": 40
+        },
+        "uf": {
+          "type": "string",
+          "description": "Sigla da Unidade Federativa (2 letras maiúsculas).",
+          "minLength": 2,
+          "maxLength": 2,
+          "pattern": "^[A-Z]{2}$"
+        },
+        "municipio": {
+          "type": "string",
+          "description": "Nome do município sede.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "codigoMunicipioIBGE": {
+          "type": "string",
+          "description": "Código IBGE do município.",
+          "maxLength": 10
+        },
+        "regimeTributario": {
+          "type": "string",
+          "description": "Enquadramento tributário da empresa.",
+          "enum": ["SIMPLES_NACIONAL", "LUCRO_PRESUMIDO", "LUCRO_REAL"]
+        },
+        "cnae": {
+          "type": "string",
+          "description": "CNAE principal da empresa.",
+          "maxLength": 160
+        },
+        "perfilSped": {
+          "type": "string",
+          "description": "Perfil de apresentação do arquivo SPED EFD.",
+          "enum": ["A", "B", "C"]
+        },
+        "dataInicioAtividades": {
+          "type": "string",
+          "description": "Data de início das atividades (YYYY-MM-DD).",
+          "maxLength": 20
+        },
+        "logotipoUrl": {
+          "type": "string",
+          "description": "URL ou Data URL compactada do logotipo da empresa.",
+          "maxLength": 400000
+        },
+        "emailContato": {
+          "type": "string",
+          "format": "email",
+          "description": "E-mail corporativo de contato fiscal.",
+          "maxLength": 160
+        },
+        "telefoneContato": {
+          "type": "string",
+          "description": "Telefone ou ramal de contato fiscal.",
+          "maxLength": 40
+        },
+        "logradouro": {
+          "type": "string",
+          "description": "Logradouro do endereço matriz.",
+          "maxLength": 200
+        },
+        "numero": {
+          "type": "string",
+          "description": "Número do imóvel.",
+          "maxLength": 30
+        },
+        "complemento": {
+          "type": "string",
+          "description": "Complemento do endereço.",
+          "maxLength": 120
+        },
+        "bairro": {
+          "type": "string",
+          "description": "Bairro do estabelecimento.",
+          "maxLength": 120
+        },
+        "cep": {
+          "type": "string",
+          "description": "CEP do estabelecimento.",
+          "maxLength": 12
+        },
+        "aliquotaIcmsPadrao": {
+          "type": "number",
+          "description": "Alíquota interna padrão de ICMS em percentual."
+        },
+        "aproveitamentoCreditoInsumos": {
+          "type": "number",
+          "description": "Percentual de aproveitamento de crédito sobre insumos."
+        },
+        "aliquotaIbsPadrao": {
+          "type": "number",
+          "description": "Alíquota de referência IBS (LC 214/2025) configurada para a empresa."
+        },
+        "aliquotaCbsPadrao": {
+          "type": "number",
+          "description": "Alíquota de referência CBS (LC 214/2025) configurada para a empresa."
+        },
+        "anoTransicaoReforma": {
+          "type": "number",
+          "description": "Ano-base de transição da Reforma Tributária (2026 a 2033)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp de criação gerado pelo servidor."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp da última atualização gerado pelo servidor."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "cnpj",
+        "razaoSocial",
+        "nomeFantasia",
+        "inscricaoEstadual",
+        "uf",
+        "municipio",
+        "codigoMunicipioIBGE",
+        "regimeTributario",
+        "cnae",
+        "perfilSped",
+        "dataInicioAtividades",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LoteConciliacao": {
+      "title": "LoteConciliacao",
+      "description": "Lote consolidado de conciliação e apuração fiscal por empresa/CNPJ e competência (Mês/Ano).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "ID único do lote de conciliação.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "UID do usuário autenticado proprietário do lote.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "empresaId": {
+          "type": "string",
+          "description": "ID da empresa associada.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "cnpj": {
+          "type": "string",
+          "description": "CNPJ filtrado na apuração.",
+          "minLength": 14,
+          "maxLength": 18
+        },
+        "competencia": {
+          "type": "string",
+          "description": "Período de apuração no formato YYYY-MM.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^\\d{4}-\\d{2}$"
+        },
+        "regimeTributario": {
+          "type": "string",
+          "description": "Regime tributário aplicado na apuração.",
+          "enum": ["SIMPLES_NACIONAL", "LUCRO_PRESUMIDO", "LUCRO_REAL"]
+        },
+        "anoReforma": {
+          "type": "number",
+          "description": "Ano-calendário da transição da Reforma Tributária (2026 a 2033)."
+        },
+        "fonteOficial": {
+          "type": "string",
+          "description": "Origem da base oficial importada ou sincronizada.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "totalInterno": {
+          "type": "number",
+          "description": "Valor contábil total na base interna do ERP."
+        },
+        "totalOficial": {
+          "type": "number",
+          "description": "Valor contábil total na base oficial importada."
+        },
+        "diferencaValor": {
+          "type": "number",
+          "description": "Diferença líquida entre base interna e base oficial."
+        },
+        "totalIcmsInterno": { "type": "number" },
+        "totalIcmsOficial": { "type": "number" },
+        "totalIbsInterno": { "type": "number" },
+        "totalIbsOficial": { "type": "number" },
+        "totalCbsInterno": { "type": "number" },
+        "totalCbsOficial": { "type": "number" },
+        "qtdConciliados": { "type": "number" },
+        "qtdDivergentes": { "type": "number" },
+        "qtdSoInterna": { "type": "number" },
+        "qtdSoOficial": { "type": "number" },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "empresaId",
+        "cnpj",
+        "competencia",
+        "regimeTributario",
+        "anoReforma",
+        "fonteOficial",
+        "totalInterno",
+        "totalOficial",
+        "diferencaValor",
+        "totalIcmsInterno",
+        "totalIcmsOficial",
+        "totalIbsInterno",
+        "totalIbsOficial",
+        "totalCbsInterno",
+        "totalCbsOficial",
+        "qtdConciliados",
+        "qtdDivergentes",
+        "qtdSoInterna",
+        "qtdSoOficial",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ItemConciliacao": {
+      "title": "ItemConciliacao",
+      "description": "Resultado normalizado documento a documento do cruzamento entre base interna do ERP e base oficial.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "loteId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "chaveAcesso": { "type": "string", "maxLength": 60 },
+        "numero": { "type": "string", "maxLength": 30 },
+        "serie": { "type": "string", "maxLength": 20 },
+        "tipoDocumento": { "type": "string", "maxLength": 20 },
+        "dataEmissao": { "type": "string", "maxLength": 30 },
+        "emitenteCnpj": { "type": "string", "maxLength": 20 },
+        "emitenteRazao": { "type": "string", "maxLength": 200 },
+        "destinatarioCnpj": { "type": "string", "maxLength": 20 },
+        "cfopInterno": { "type": "string", "maxLength": 10 },
+        "cfopOficial": { "type": "string", "maxLength": 10 },
+        "cstInterno": { "type": "string", "maxLength": 10 },
+        "cstOficial": { "type": "string", "maxLength": 10 },
+        "statusConciliacao": {
+          "type": "string",
+          "enum": [
+            "CONCILIADO",
+            "DIVERGENCIA_VALOR_ALIQUOTA",
+            "SO_BASE_INTERNA",
+            "SO_BASE_OFICIAL"
+          ]
+        },
+        "valorTotalInterno": { "type": "number" },
+        "valorTotalOficial": { "type": "number" },
+        "diferencaTotal": { "type": "number" },
+        "baseCalculoInterna": { "type": "number" },
+        "baseCalculoOficial": { "type": "number" },
+        "icmsInterno": { "type": "number" },
+        "icmsOficial": { "type": "number" },
+        "ipiInterno": { "type": "number" },
+        "ipiOficial": { "type": "number" },
+        "pisInterno": { "type": "number" },
+        "pisOficial": { "type": "number" },
+        "cofinsInterno": { "type": "number" },
+        "cofinsOficial": { "type": "number" },
+        "ibsInterno": { "type": "number" },
+        "ibsOficial": { "type": "number" },
+        "cbsInterno": { "type": "number" },
+        "cbsOficial": { "type": "number" },
+        "divergencias": {
+          "type": "array",
+          "description": "Lista limitada de divergências identificadas por campo."
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "loteId",
+        "ownerId",
+        "chaveAcesso",
+        "numero",
+        "serie",
+        "tipoDocumento",
+        "dataEmissao",
+        "emitenteCnpj",
+        "emitenteRazao",
+        "destinatarioCnpj",
+        "cfopInterno",
+        "cfopOficial",
+        "cstInterno",
+        "cstOficial",
+        "statusConciliacao",
+        "valorTotalInterno",
+        "valorTotalOficial",
+        "diferencaTotal",
+        "baseCalculoInterna",
+        "baseCalculoOficial",
+        "icmsInterno",
+        "icmsOficial",
+        "ipiInterno",
+        "ipiOficial",
+        "pisInterno",
+        "pisOficial",
+        "cofinsInterno",
+        "cofinsOficial",
+        "ibsInterno",
+        "ibsOficial",
+        "cbsInterno",
+        "cbsOficial",
+        "divergencias",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/empresas/{empresaId}": {
+      "schema": {
+        "$ref": "#/entities/Empresa"
+      },
+      "description": "Coleção de cadastros de empresas e parâmetros tributários pertencentes a cada usuário autenticado."
+    },
+    "/lotes_conciliacao/{loteId}": {
+      "schema": {
+        "$ref": "#/entities/LoteConciliacao"
+      },
+      "description": "Histórico de apurações e lotes de conciliação ERP vs. Base Oficial por competência e CNPJ."
+    },
+    "/lotes_conciliacao/{loteId}/itens/{itemId}": {
+      "schema": {
+        "$ref": "#/entities/ItemConciliacao"
+      },
+      "description": "Itens e divergências detalhadas de cada lote de conciliação."
+    }
+  }
+}

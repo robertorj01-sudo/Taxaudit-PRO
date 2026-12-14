@@ -1,26 +1,19 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import type { User as FirebaseUser } from 'firebase/auth';
 import { Empresa, CertificadoDigitalInfo, TipoCertificado } from '../types/fiscal';
 import {
-  ShieldCheck,
   KeyRound,
-  FileCheck,
   Upload,
-  Lock,
-  Unlock,
   CheckCircle2,
   AlertTriangle,
-  RotateCcw,
-  Globe,
   Radio,
-  Clock,
-  Calendar,
-  Building,
   HardDrive,
   Award,
-  Zap,
-  Check,
-  Copy,
-  Info
+  Info,
+  LogIn,
+  Trash2,
+  ShieldCheck,
+  RefreshCw
 } from 'lucide-react';
 
 interface CertificadoDigitalViewProps {
@@ -29,6 +22,42 @@ interface CertificadoDigitalViewProps {
   setCertificado: React.Dispatch<React.SetStateAction<CertificadoDigitalInfo>>;
   onSalvar?: (certAtualizado: CertificadoDigitalInfo) => void;
   onNavigate?: (tab: any) => void;
+  firebaseUser?: FirebaseUser | null;
+  onLoginGoogle?: () => Promise<void>;
+  onImportarXmlsDfe?: (xmls: string[]) => number;
+}
+
+interface ServerA1StatusResponse {
+  sucesso: boolean;
+  configurado?: boolean;
+  erro?: string;
+  metadata?: {
+    instalado: boolean;
+    tipo: 'A1';
+    nomeArquivo: string;
+    titular: string;
+    cnpjVinculado: string;
+    autoridadeCertificadora: string;
+    numeroSerie: string;
+    dataEmissao: string;
+    dataValidade: string;
+    diasParaExpirar: number;
+    status: 'VALIDO' | 'EXPIRADO';
+    tamanhoBytes: number;
+    emMemoriaServidor: true;
+    expiraSessaoEm: string;
+  } | null;
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
 }
 
 export const CertificadoDigitalView: React.FC<CertificadoDigitalViewProps> = ({
@@ -36,13 +65,25 @@ export const CertificadoDigitalView: React.FC<CertificadoDigitalViewProps> = ({
   certificado,
   setCertificado,
   onSalvar,
-  onNavigate
+  onNavigate,
+  firebaseUser = null,
+  onLoginGoogle,
+  onImportarXmlsDfe
 }) => {
   const [tipoCert, setTipoCert] = useState<TipoCertificado>(certificado.tipo || 'A1');
+  const [arquivoSelecionado, setArquivoSelecionado] = useState<File | null>(null);
   const [arquivoNome, setArquivoNome] = useState(certificado.nomeArquivo || '');
-  const [arquivoTamanho, setArquivoTamanho] = useState(certificado.tamanhoBytes || 8192);
+  const [arquivoTamanho, setArquivoTamanho] = useState(certificado.tamanhoBytes || 0);
   const [senhaInput, setSenhaInput] = useState('');
   const [mostrarSenha, setMostrarSenha] = useState(false);
+
+  const [enviandoCert, setEnviandoCert] = useState(false);
+  const [verificandoVault, setVerificandoVault] = useState(false);
+  const [emMemoriaServidor, setEmMemoriaServidor] = useState(false);
+  const [expiraSessaoEm, setExpiraSessaoEm] = useState<string | null>(null);
+
+  const [ambienteSefaz, setAmbienteSefaz] = useState<'1' | '2'>('2');
+  const [ultimoNsu, setUltimoNsu] = useState('000000000000000');
   const [testandoSefaz, setTestandoSefaz] = useState(false);
   const [resultadoTesteSefaz, setResultadoTesteSefaz] = useState<{
     sucesso: boolean;
@@ -51,352 +92,562 @@ export const CertificadoDigitalView: React.FC<CertificadoDigitalViewProps> = ({
     tempoRespostaMs: number;
     ambiente: string;
     timestamp: string;
+    qtdXmlsRetornados: number;
+    ultNSU?: string;
+    maxNSU?: string;
   } | null>(null);
 
-  const [feedbackSalvo, setFeedbackSalvo] = useState(false);
+  const [feedbackSalvo, setFeedbackSalvo] = useState<string | null>(null);
+  const [erroCert, setErroCert] = useState<string | null>(null);
 
-  // Leitura do arquivo .pfx / .p12 enviado pelo usuário
+  const consultarStatusVault = async () => {
+    if (!firebaseUser) {
+      setEmMemoriaServidor(false);
+      setExpiraSessaoEm(null);
+      return;
+    }
+
+    setVerificandoVault(true);
+    try {
+      const token = await firebaseUser.getIdToken();
+      const resp = await fetch('/api/certificado/a1/status', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!resp.ok) {
+        setEmMemoriaServidor(false);
+        return;
+      }
+      const data = (await resp.json()) as ServerA1StatusResponse;
+      if (data.configurado && data.metadata) {
+        setEmMemoriaServidor(true);
+        setExpiraSessaoEm(data.metadata.expiraSessaoEm);
+        const atualizado: CertificadoDigitalInfo = {
+          instalado: true,
+          tipo: 'A1',
+          nomeArquivo: data.metadata.nomeArquivo,
+          titular: data.metadata.titular,
+          cnpjVinculado: data.metadata.cnpjVinculado || empresa.cnpj,
+          autoridadeCertificadora: data.metadata.autoridadeCertificadora,
+          numeroSerie: data.metadata.numeroSerie,
+          dataEmissao: data.metadata.dataEmissao,
+          dataValidade: data.metadata.dataValidade,
+          diasParaExpirar: data.metadata.diasParaExpirar,
+          status: data.metadata.status,
+          senhaSalva: false,
+          wsSefazStatus: certificado.wsSefazStatus || 'NAO_TESTADO',
+          ultimoTesteSefaz: certificado.ultimoTesteSefaz,
+          tempoRespostaMs: certificado.tempoRespostaMs,
+          tamanhoBytes: data.metadata.tamanhoBytes
+        };
+        setCertificado(atualizado);
+        setArquivoNome(data.metadata.nomeArquivo);
+        setArquivoTamanho(data.metadata.tamanhoBytes);
+        if (onSalvar) onSalvar(atualizado);
+      } else {
+        setEmMemoriaServidor(false);
+        setExpiraSessaoEm(null);
+      }
+    } catch {
+      setEmMemoriaServidor(false);
+    } finally {
+      setVerificandoVault(false);
+    }
+  };
+
+  useEffect(() => {
+    void consultarStatusVault();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firebaseUser?.uid]);
+
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setErroCert(null);
     const file = e.target.files?.[0];
-    if (file) {
-      setArquivoNome(file.name);
-      setArquivoTamanho(file.size);
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setErroCert('O arquivo .pfx/.p12 excede o limite de 2 MB.');
+      return;
     }
+    setArquivoSelecionado(file);
+    setArquivoNome(file.name);
+    setArquivoTamanho(file.size);
   };
 
-  // Instalação do Certificado da Empresa
-  const handleInstalarCertificado = (e: React.FormEvent) => {
+  const handleInstalarCertificado = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (tipoCert === 'A1' && !arquivoNome) {
-      alert('Por favor, selecione um arquivo de certificado digital (.pfx ou .p12).');
+    setErroCert(null);
+    setFeedbackSalvo(null);
+
+    if (tipoCert === 'A3') {
+      setErroCert(
+        'Certificados A3 (Token USB / Smartcard) permanecem restritos à estação local Windows (PKCS#11) e não podem ser transmitidos ao servidor web. Para consulta automática DF-e segura, utilize o arquivo A1 (.pfx/.p12).'
+      );
       return;
     }
-    if (!senhaInput && !certificado.senhaSalva) {
-      alert('Por favor, informe a senha do certificado digital para decodificação da chave privada.');
+
+    if (!firebaseUser) {
+      setErroCert('Autentique-se com sua conta Google antes de enviar o Certificado A1 para o cofre seguro do servidor.');
       return;
     }
 
-    // Calcula validade simulada de 1 ano a partir de hoje
-    const hoje = new Date();
-    const expira = new Date();
-    expira.setFullYear(hoje.getFullYear() + (tipoCert === 'A1' ? 1 : 3));
+    if (!arquivoSelecionado) {
+      setErroCert('Selecione um arquivo de certificado digital A1 (.pfx ou .p12).');
+      return;
+    }
 
-    const certAtualizado: CertificadoDigitalInfo = {
-      instalado: true,
-      tipo: tipoCert,
-      nomeArquivo: arquivoNome || `CERTIFICADO_${tipoCert}_${empresa.cnpj.replace(/\D/g, '')}.pfx`,
-      titular: `${empresa.razaoSocial}:${empresa.cnpj.replace(/\D/g, '')}`,
-      cnpjVinculado: empresa.cnpj,
-      autoridadeCertificadora: tipoCert === 'A1' ? 'AC SERASA RFB v5 / ICP-Brasil' : 'AC VALID BRASIL v5 / Token ICP-Brasil',
-      numeroSerie: `4A:78:E2:${Math.floor(Math.random() * 89 + 10)}:3C:D0:6B:${Math.floor(Math.random() * 89 + 10)}`,
-      dataEmissao: hoje.toISOString().slice(0, 10),
-      dataValidade: expira.toISOString().slice(0, 10),
-      diasParaExpirar: tipoCert === 'A1' ? 365 : 1095,
-      status: 'VALIDO',
-      senhaSalva: true,
-      wsSefazStatus: 'ONLINE',
-      ultimoTesteSefaz: new Date().toISOString(),
-      tempoRespostaMs: 192,
-      tamanhoBytes: arquivoTamanho
-    };
+    if (!senhaInput) {
+      setErroCert('Informe a senha do certificado A1 para validação criptográfica no servidor.');
+      return;
+    }
 
-    setCertificado(certAtualizado);
-    if (onSalvar) onSalvar(certAtualizado);
-    setSenhaInput('');
-    setFeedbackSalvo(true);
-    setTimeout(() => setFeedbackSalvo(false), 3500);
+    setEnviandoCert(true);
+    try {
+      const buffer = await arquivoSelecionado.arrayBuffer();
+      const pfxBase64 = arrayBufferToBase64(buffer);
+      const token = await firebaseUser.getIdToken();
+
+      const resp = await fetch('/api/certificado/a1/registrar', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          nomeArquivo: arquivoSelecionado.name,
+          pfxBase64,
+          senha: senhaInput
+        })
+      });
+
+      const data = (await resp.json()) as ServerA1StatusResponse;
+      if (!resp.ok || !data.sucesso || !data.metadata) {
+        setErroCert(data.erro || 'Falha ao validar o certificado digital A1 no servidor.');
+        return;
+      }
+
+      const certAtualizado: CertificadoDigitalInfo = {
+        instalado: true,
+        tipo: 'A1',
+        nomeArquivo: data.metadata.nomeArquivo,
+        titular: data.metadata.titular,
+        cnpjVinculado: data.metadata.cnpjVinculado || empresa.cnpj,
+        autoridadeCertificadora: data.metadata.autoridadeCertificadora,
+        numeroSerie: data.metadata.numeroSerie,
+        dataEmissao: data.metadata.dataEmissao,
+        dataValidade: data.metadata.dataValidade,
+        diasParaExpirar: data.metadata.diasParaExpirar,
+        status: data.metadata.status,
+        senhaSalva: false,
+        wsSefazStatus: 'NAO_TESTADO',
+        tamanhoBytes: data.metadata.tamanhoBytes
+      };
+
+      setCertificado(certAtualizado);
+      if (onSalvar) onSalvar(certAtualizado);
+      setEmMemoriaServidor(true);
+      setExpiraSessaoEm(data.metadata.expiraSessaoEm);
+      setSenhaInput('');
+      setArquivoSelecionado(null);
+      setFeedbackSalvo(
+        'Certificado A1 validado via OpenSSL e carregado exclusivamente na memória segura do backend (nenhuma senha foi salva no navegador).'
+      );
+    } catch (err) {
+      setErroCert(err instanceof Error ? err.message : 'Erro de comunicação com o servidor seguro.');
+    } finally {
+      setEnviandoCert(false);
+    }
   };
 
-  // Testar conexão em tempo real com os WebServices da SEFAZ
-  const handleTestarSefaz = () => {
-    setTestandoSefaz(true);
+  const handleRemoverVault = async () => {
+    if (!firebaseUser) return;
+    setErroCert(null);
+    try {
+      const token = await firebaseUser.getIdToken();
+      await fetch('/api/certificado/a1', {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      setEmMemoriaServidor(false);
+      setExpiraSessaoEm(null);
+      const limpo: CertificadoDigitalInfo = {
+        ...certificado,
+        instalado: false,
+        status: 'NAO_CONFIGURADO',
+        senhaSalva: false,
+        wsSefazStatus: 'OFFLINE'
+      };
+      setCertificado(limpo);
+      if (onSalvar) onSalvar(limpo);
+      setFeedbackSalvo('Certificado A1 removido com segurança da memória do servidor.');
+    } catch {
+      setErroCert('Não foi possível remover o certificado da sessão do servidor.');
+    }
+  };
+
+  const handleTestarSefaz = async () => {
+    setErroCert(null);
     setResultadoTesteSefaz(null);
 
-    setTimeout(() => {
-      const ms = Math.floor(Math.random() * 120 + 140);
-      const resultado = {
-        sucesso: true,
-        codigoStatus: '107',
-        motivo: 'Serviço em Operação (Autorizador SEFAZ Nacional)',
+    if (!firebaseUser) {
+      setErroCert('Faça login com sua conta Google para executar a consulta DF-e autenticada no backend.');
+      return;
+    }
+
+    if (!emMemoriaServidor) {
+      setErroCert(
+        'Carregue o arquivo .pfx/.p12 e a senha no formulário ao lado para habilitar a consulta mTLS no servidor.'
+      );
+      return;
+    }
+
+    setTestandoSefaz(true);
+    const inicio = performance.now();
+
+    try {
+      const token = await firebaseUser.getIdToken();
+      const resp = await fetch('/api/dfe/consultar', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          cnpj: empresa.cnpj,
+          uf: empresa.uf,
+          ambiente: ambienteSefaz,
+          ultimoNsu
+        })
+      });
+
+      const data = await resp.json();
+      const ms = Math.round(performance.now() - inicio);
+
+      if (!resp.ok || !data.sucesso) {
+        setErroCert(data.erro || 'Falha ao consultar WebService SEFAZ DF-e.');
+        return;
+      }
+
+      const docsXml: string[] = Array.isArray(data.documentosXml) ? data.documentosXml : [];
+      let importados = 0;
+      if (docsXml.length > 0 && onImportarXmlsDfe) {
+        importados = onImportarXmlsDfe(docsXml);
+      }
+
+      setResultadoTesteSefaz({
+        sucesso: Boolean(data.conectado),
+        codigoStatus: String(data.cStat || 'N/D'),
+        motivo: String(data.xMotivo || 'Resposta recebida.'),
         tempoRespostaMs: ms,
-        ambiente: 'Produção Nacional (DF-e / SVRS / Receita Federal)',
-        timestamp: new Date().toLocaleString('pt-BR')
-      };
-      setResultadoTesteSefaz(resultado);
-      setTestandoSefaz(false);
+        ambiente: ambienteSefaz === '1' ? 'Produção Nacional (SEFAZ AN)' : 'Homologação Nacional (SEFAZ AN)',
+        timestamp: new Date().toLocaleString('pt-BR'),
+        qtdXmlsRetornados: importados || docsXml.length,
+        ultNSU: data.ultNSU,
+        maxNSU: data.maxNSU
+      });
 
       const atualizado: CertificadoDigitalInfo = {
         ...certificado,
-        wsSefazStatus: 'ONLINE',
+        wsSefazStatus: data.conectado ? 'ONLINE' : 'OFFLINE',
         ultimoTesteSefaz: new Date().toISOString(),
         tempoRespostaMs: ms
       };
       setCertificado(atualizado);
       if (onSalvar) onSalvar(atualizado);
-    }, 1200);
+    } catch (err) {
+      setErroCert(err instanceof Error ? err.message : 'Erro ao consultar SEFAZ DF-e.');
+    } finally {
+      setTestandoSefaz(false);
+    }
   };
 
-  const cnpjCoincide = certificado.cnpjVinculado === empresa.cnpj;
+  const cnpjCertLimpo = (certificado.cnpjVinculado || '').replace(/\D/g, '');
+  const cnpjEmpLimpo = (empresa.cnpj || '').replace(/\D/g, '');
+  const cnpjCoincide = Boolean(cnpjCertLimpo && cnpjEmpLimpo && cnpjCertLimpo === cnpjEmpLimpo);
 
   return (
     <div className="space-y-6">
-      {/* Banner de Cabeçalho */}
-      <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 p-6 sm:p-8 rounded-2xl text-white shadow-lg border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div className="space-y-2 max-w-2xl">
-          <div className="inline-flex items-center gap-2 px-3 py-1 bg-emerald-500/20 text-emerald-300 rounded-full text-xs font-bold uppercase tracking-wider border border-emerald-500/30">
-            <KeyRound className="w-3.5 h-3.5" />
-            Certificação Digital ICP-Brasil
+      {/* Cabeçalho Institucional */}
+      <div className="bg-slate-900 p-6 rounded-xl text-white border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-6">
+        <div className="space-y-1.5 max-w-2xl">
+          <div className="flex items-center gap-2 text-emerald-400 text-xs font-semibold">
+            <KeyRound className="w-4 h-4" />
+            <span>Camada 1 — Entrada Oficial &amp; Cofre Backend ICP-Brasil</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white flex items-center gap-2.5">
-            <span>Certificado Digital da Empresa</span>
+          <h1 className="text-2xl font-bold tracking-tight text-white">
+            Certificado Digital A1 &amp; Consulta DF-e Segura
           </h1>
           <p className="text-slate-300 text-xs sm:text-sm leading-relaxed">
-            Insira o Certificado Digital ICP-Brasil (A1 em arquivo .pfx ou A3 via token) da empresa adquirente do software para habilitar a consulta automática de notas fiscais, manifestação do destinatário (MD-e) na SEFAZ e assinatura dos livros SPED.
+            O arquivo .pfx/.p12 e sua senha são validados exclusivamente na memória volátil do servidor backend para autenticação mTLS com a Receita Federal / SEFAZ. Nenhuma chave privada ou senha é gravada no navegador ou no banco de dados.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            onClick={handleTestarSefaz}
-            disabled={testandoSefaz || !certificado.instalado}
-            className="px-5 py-3 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold rounded-xl text-xs flex items-center gap-2 transition shadow-md shrink-0 border border-emerald-400/40"
-          >
-            <Radio className={`w-4 h-4 ${testandoSefaz ? 'animate-spin' : 'animate-pulse'}`} />
-            <span>{testandoSefaz ? 'Consultando SEFAZ...' : 'Testar Comunicação SEFAZ'}</span>
-          </button>
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {!firebaseUser && onLoginGoogle ? (
+            <button
+              type="button"
+              onClick={onLoginGoogle}
+              className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-lg text-xs flex items-center gap-2 transition"
+            >
+              <LogIn className="w-4 h-4" />
+              <span>Entrar com Google para Ativar Cofre A1</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleTestarSefaz}
+              disabled={testandoSefaz || !emMemoriaServidor}
+              className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold rounded-lg text-xs flex items-center gap-2 transition"
+            >
+              <Radio className={`w-4 h-4 ${testandoSefaz ? 'animate-spin' : ''}`} />
+              <span>{testandoSefaz ? 'Consultando DF-e SEFAZ...' : 'Consultar Distribuição DF-e'}</span>
+            </button>
+          )}
+          {onNavigate && (
+            <button
+              type="button"
+              onClick={() => onNavigate('conciliacao')}
+              className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold rounded-lg text-xs border border-slate-700 transition"
+            >
+              Ir para Conciliação ERP
+            </button>
+          )}
         </div>
       </div>
 
-      {feedbackSalvo && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs font-bold text-emerald-900 flex items-center gap-2 animate-fadeIn">
-          <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-          <span>Certificado Digital instalado e validado com sucesso! A ferramenta está pronta para operar perante a SEFAZ.</span>
+      {erroCert && (
+        <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-900 flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+          <span>{erroCert}</span>
         </div>
       )}
 
-      {/* Grid Principal: Status do Certificado & Inserção de Novo Certificado */}
+      {feedbackSalvo && (
+        <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 font-medium flex items-center gap-2.5">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          <span>{feedbackSalvo}</span>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Coluna Esquerda: Status & Dados Técnicos do Certificado (7 colunas) */}
+        {/* Coluna Esquerda: Metadados & Canal DF-e */}
         <div className="lg:col-span-7 space-y-6">
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5">
-            <div className="flex items-center justify-between border-b pb-4">
+          <div className="bg-white p-6 rounded-xl border border-slate-200 space-y-5">
+            <div className="flex items-start justify-between border-b border-slate-100 pb-4 gap-4">
               <div className="flex items-center gap-3">
-                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center font-bold text-lg shadow-sm ${
-                  certificado.status === 'VALIDO'
-                    ? 'bg-emerald-100 text-emerald-800'
-                    : 'bg-amber-100 text-amber-800'
-                }`}>
-                  <Award className="w-6 h-6" />
+                <div
+                  className={`w-11 h-11 rounded-xl flex items-center justify-center ${
+                    emMemoriaServidor && certificado.status === 'VALIDO'
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                      : 'bg-slate-100 text-slate-600 border border-slate-200'
+                  }`}
+                >
+                  <Award className="w-5 h-5" />
                 </div>
                 <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-bold text-slate-900 text-base">
-                      {certificado.instalado ? 'Certificado ICP-Brasil Ativo' : 'Nenhum Certificado Instalado'}
-                    </h3>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
-                      certificado.status === 'VALIDO'
-                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                        : 'bg-slate-100 text-slate-600'
-                    }`}>
-                      {certificado.tipo} &bull; {certificado.status}
-                    </span>
-                  </div>
+                  <h3 className="font-bold text-slate-900 text-sm">
+                    {emMemoriaServidor
+                      ? 'Certificado A1 Ativo na Memória do Backend'
+                      : 'Certificado A1 Não Carregado na Sessão'}
+                  </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    {certificado.autoridadeCertificadora}
+                    {certificado.autoridadeCertificadora || 'Aguardando envio do arquivo PKCS#12 (.pfx/.p12)'}
                   </p>
                 </div>
               </div>
 
-              <div className="text-right">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block">Validade</span>
-                <span className="text-sm font-black text-slate-900 font-mono">
-                  {certificado.diasParaExpirar} dias
+              <div className="text-right shrink-0">
+                <span className="text-[11px] font-medium text-slate-500 block">Validade</span>
+                <span className="text-sm font-bold text-slate-900 font-mono tabular-nums">
+                  {emMemoriaServidor ? `${certificado.diasParaExpirar} dias` : '—'}
                 </span>
               </div>
             </div>
 
-            {/* Informações Estruturadas do Certificado */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block">Titular Vinculado:</span>
-                <span className="font-bold text-slate-900 break-words leading-tight">
-                  {certificado.titular}
+              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                <span className="text-[11px] font-medium text-slate-500 block">Titular (CN X.509)</span>
+                <span className="font-semibold text-slate-900 break-words">
+                  {certificado.titular || '—'}
                 </span>
               </div>
 
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block">CNPJ Vinculado:</span>
-                <div className="flex items-center justify-between">
-                  <span className="font-mono font-bold text-slate-900">
-                    {certificado.cnpjVinculado}
+              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                <span className="text-[11px] font-medium text-slate-500 block">CNPJ Extraído do Certificado</span>
+                <div className="flex items-center justify-between gap-2 mt-0.5">
+                  <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                    {certificado.cnpjVinculado || '—'}
                   </span>
-                  {cnpjCoincide ? (
-                    <span className="px-1.5 py-0.5 text-[9px] font-bold rounded bg-emerald-100 text-emerald-800">
-                      Coincide com a Empresa
-                    </span>
-                  ) : (
-                    <span className="px-1.5 py-0.5 text-[9px] font-bold rounded bg-amber-100 text-amber-800">
-                      CNPJ Divergente
+                  {cnpjCertLimpo && (
+                    <span
+                      className={`text-[11px] font-semibold ${
+                        cnpjCoincide ? 'text-emerald-700' : 'text-amber-700'
+                      }`}
+                    >
+                      {cnpjCoincide ? 'Coincide' : 'CNPJ diferente da empresa ativa'}
                     </span>
                   )}
                 </div>
               </div>
 
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block">Emissão & Expiração:</span>
-                <span className="font-mono text-slate-700">
-                  {certificado.dataEmissao} até {certificado.dataValidade}
+              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                <span className="text-[11px] font-medium text-slate-500 block">Vigência</span>
+                <span className="font-mono text-slate-700 tabular-nums">
+                  {certificado.dataEmissao || '—'} até {certificado.dataValidade || '—'}
                 </span>
               </div>
 
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block">Número de Série & Criptografia:</span>
-                <span className="font-mono text-[11px] text-slate-700">
-                  {certificado.numeroSerie} (RSA 2048)
+              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                <span className="text-[11px] font-medium text-slate-500 block">Série &amp; Cofre Volátil</span>
+                <span className="font-mono text-[11px] text-slate-700 break-all">
+                  {emMemoriaServidor
+                    ? `${certificado.numeroSerie} · Expira em ${expiraSessaoEm ? new Date(expiraSessaoEm).toLocaleTimeString('pt-BR') : '8h'}`
+                    : 'Cofre vazio no servidor'}
                 </span>
               </div>
             </div>
 
-            {/* Status de Conexão com a SEFAZ */}
+            {/* Parâmetros de Consulta DF-e */}
             <div className="p-4 rounded-xl bg-slate-900 text-white space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Radio className="w-4 h-4 text-emerald-400 animate-pulse" />
-                  <span className="font-bold text-xs uppercase tracking-wider text-slate-300">
-                    Comunicação WebService SEFAZ
+                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                  <span className="font-semibold text-xs text-slate-200">
+                    Parâmetros NFeDistribuicaoDFe (mTLS Servidor)
                   </span>
                 </div>
-                <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-950 text-emerald-300 border border-emerald-700/50">
-                  CÓDIGO 107 &bull; ONLINE
+                <span className="text-[11px] font-mono text-emerald-300">
+                  {certificado.wsSefazStatus === 'ONLINE'
+                    ? `ONLINE · ${certificado.tempoRespostaMs || 0} ms`
+                    : emMemoriaServidor
+                    ? 'PRONTO PARA CONSULTA'
+                    : 'AGUARDANDO A1'}
                 </span>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 text-xs border-t border-slate-800 pt-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-2 border-t border-slate-800">
                 <div>
-                  <span className="text-[10px] text-slate-400 block">Tempo de Resposta:</span>
-                  <strong className="text-emerald-400 font-mono">
-                    {certificado.tempoRespostaMs || 185} ms
-                  </strong>
+                  <label className="text-[11px] text-slate-400 block mb-1">Ambiente SEFAZ</label>
+                  <select
+                    value={ambienteSefaz}
+                    onChange={e => setAmbienteSefaz(e.target.value === '1' ? '1' : '2')}
+                    className="w-full px-2.5 py-1.5 rounded bg-slate-800 border border-slate-700 text-slate-100 text-xs"
+                  >
+                    <option value="2">Homologação (Teste)</option>
+                    <option value="1">Produção Nacional</option>
+                  </select>
                 </div>
-                <div>
-                  <span className="text-[10px] text-slate-400 block">Ambiente:</span>
-                  <strong className="text-slate-200">Produção Nacional</strong>
-                </div>
-                <div>
-                  <span className="text-[10px] text-slate-400 block">Canal Seguro:</span>
-                  <strong className="text-slate-200">TLS 1.2 / SHA-256</strong>
-                </div>
-              </div>
-            </div>
 
-            {/* Serviços Habilitados com o Certificado */}
-            <div className="space-y-2 pt-2 border-t border-slate-100">
-              <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-                Recursos Liberados para a Empresa:
-              </h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                <div className="flex items-center gap-2 text-slate-700">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>Manifestação do Destinatário (MD-e)</span>
+                <div>
+                  <label className="text-[11px] text-slate-400 block mb-1">Último NSU</label>
+                  <input
+                    type="text"
+                    maxLength={15}
+                    value={ultimoNsu}
+                    onChange={e => setUltimoNsu(e.target.value.replace(/\D/g, '').slice(0, 15))}
+                    className="w-full px-2.5 py-1.5 rounded bg-slate-800 border border-slate-700 text-slate-100 font-mono text-xs tabular-nums"
+                  />
                 </div>
-                <div className="flex items-center gap-2 text-slate-700">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>Download de XMLs no Portal SEFAZ</span>
-                </div>
-                <div className="flex items-center gap-2 text-slate-700">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>Assinatura Digital do SPED Fiscal (EFD)</span>
-                </div>
-                <div className="flex items-center gap-2 text-slate-700">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>Integração de Faturas NF3e (Energia)</span>
+
+                <div className="flex items-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void consultarStatusVault()}
+                    disabled={verificandoVault || !firebaseUser}
+                    className="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200 flex items-center gap-1.5 transition"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${verificandoVault ? 'animate-spin' : ''}`} />
+                    <span>Status</span>
+                  </button>
+                  {emMemoriaServidor && (
+                    <button
+                      type="button"
+                      onClick={() => void handleRemoverVault()}
+                      className="px-3 py-1.5 rounded bg-rose-950/80 hover:bg-rose-900 border border-rose-800 text-xs text-rose-200 flex items-center gap-1.5 transition"
+                      title="Limpar chave privada da memória do servidor"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Limpar A1</span>
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Coluna Direita: Inserir / Atualizar Certificado (5 colunas) */}
+        {/* Coluna Direita: Envio Seguro de .PFX/.P12 */}
         <div className="lg:col-span-5 space-y-6">
           <form
             onSubmit={handleInstalarCertificado}
-            className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5"
+            className="bg-white p-6 rounded-xl border border-slate-200 space-y-4"
           >
-            <div className="flex items-center gap-2.5 border-b pb-3 border-slate-100">
-              <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center font-bold">
-                <Upload className="w-5 h-5" />
+            <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3">
+              <div className="w-9 h-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center">
+                <Upload className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="font-bold text-slate-900 text-sm">Inserir Certificado Digital</h3>
-                <p className="text-xs text-slate-500">Faça o upload do arquivo da sua empresa</p>
+                <h3 className="font-bold text-slate-900 text-sm">Carregar Certificado no Cofre Seguro</h3>
+                <p className="text-xs text-slate-500">Validação criptográfica OpenSSL no servidor</p>
               </div>
             </div>
 
-            {/* Escolha do Tipo A1 ou A3 */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700">Tipo de Certificado:</label>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <label
-                  className={`p-3 rounded-xl border flex flex-col cursor-pointer transition ${
-                    tipoCert === 'A1'
-                      ? 'bg-blue-50/80 border-blue-500 text-blue-950 font-bold shadow-2xs'
-                      : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-700'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span>Certificado A1</span>
-                    <input
-                      type="radio"
-                      name="tipoCert"
-                      value="A1"
-                      checked={tipoCert === 'A1'}
-                      onChange={() => setTipoCert('A1')}
-                      className="text-blue-600"
-                    />
-                  </div>
-                  <span className="text-[10px] font-normal text-slate-500 mt-1">
-                    Arquivo .PFX / .P12 (Recomendado para SaaS)
-                  </span>
-                </label>
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <label
+                className={`p-3 rounded-lg border cursor-pointer transition ${
+                  tipoCert === 'A1'
+                    ? 'bg-emerald-50/70 border-emerald-500 text-slate-900 font-semibold'
+                    : 'bg-white border-slate-200 text-slate-600'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span>Certificado A1</span>
+                  <input
+                    type="radio"
+                    name="tipoCert"
+                    value="A1"
+                    checked={tipoCert === 'A1'}
+                    onChange={() => setTipoCert('A1')}
+                  />
+                </div>
+                <span className="text-[11px] font-normal text-slate-500 block mt-0.5">
+                  Arquivo .PFX / .P12
+                </span>
+              </label>
 
-                <label
-                  className={`p-3 rounded-xl border flex flex-col cursor-pointer transition ${
-                    tipoCert === 'A3'
-                      ? 'bg-purple-50/80 border-purple-500 text-purple-950 font-bold shadow-2xs'
-                      : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-700'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span>Certificado A3</span>
-                    <input
-                      type="radio"
-                      name="tipoCert"
-                      value="A3"
-                      checked={tipoCert === 'A3'}
-                      onChange={() => setTipoCert('A3')}
-                      className="text-purple-600"
-                    />
-                  </div>
-                  <span className="text-[10px] font-normal text-slate-500 mt-1">
-                    Token USB / Smartcard / Nuvem
-                  </span>
-                </label>
-              </div>
+              <label
+                className={`p-3 rounded-lg border cursor-pointer transition ${
+                  tipoCert === 'A3'
+                    ? 'bg-slate-100 border-slate-400 text-slate-900 font-semibold'
+                    : 'bg-white border-slate-200 text-slate-600'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span>Certificado A3</span>
+                  <input
+                    type="radio"
+                    name="tipoCert"
+                    value="A3"
+                    checked={tipoCert === 'A3'}
+                    onChange={() => setTipoCert('A3')}
+                  />
+                </div>
+                <span className="text-[11px] font-normal text-slate-500 block mt-0.5">
+                  Token USB local
+                </span>
+              </label>
             </div>
 
-            {/* Upload do Arquivo do Certificado */}
             {tipoCert === 'A1' ? (
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-700">
-                  Arquivo do Certificado (.pfx ou .p12):
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700 block">
+                  Arquivo PKCS#12 (.pfx ou .p12)
                 </label>
-                <div className="border-2 border-dashed border-slate-300 rounded-xl p-4 text-center hover:bg-slate-50 transition relative group">
-                  <HardDrive className="w-8 h-8 mx-auto text-blue-500 mb-2 group-hover:scale-110 transition" />
-                  <p className="text-xs font-bold text-slate-800">
-                    {arquivoNome || 'Clique para escolher o arquivo .pfx da sua empresa'}
+                <div className="border-2 border-dashed border-slate-300 rounded-xl p-4 text-center hover:bg-slate-50 transition relative">
+                  <HardDrive className="w-6 h-6 mx-auto text-slate-500 mb-1.5" />
+                  <p className="text-xs font-semibold text-slate-800 truncate">
+                    {arquivoNome || 'Clique para selecionar o arquivo .pfx ou .p12'}
                   </p>
-                  <p className="text-[10px] text-slate-400 mt-0.5">
-                    {arquivoNome ? `Tamanho: ${(arquivoTamanho / 1024).toFixed(1)} KB` : 'Certificado A1 emitido por qualquer autoridade ICP-Brasil'}
+                  <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                    {arquivoTamanho > 0 ? `${(arquivoTamanho / 1024).toFixed(1)} KB` : 'Máximo 2 MB · ICP-Brasil'}
                   </p>
                   <input
                     type="file"
@@ -407,72 +658,64 @@ export const CertificadoDigitalView: React.FC<CertificadoDigitalViewProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="p-3 bg-purple-50 rounded-xl border border-purple-200 text-xs text-purple-900 space-y-1">
-                <div className="font-bold flex items-center gap-1.5">
-                  <Info className="w-4 h-4 text-purple-600" />
-                  Conexão via Token / Smartcard
+              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-xs text-slate-700 space-y-1">
+                <div className="font-semibold flex items-center gap-1.5">
+                  <Info className="w-4 h-4 text-slate-500" />
+                  <span>Token USB / Smartcard (A3)</span>
                 </div>
-                <p className="text-[11px] leading-relaxed">
-                  O aplicativo detecta os drivers instalados no seu Windows (CryptoAPI / PKCS#11). Conecte o Token USB antes de clicar em testar conexão.
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  Hardware físico não exportável exige agente local no Windows. Para sincronização automática via servidor web, utilize Certificado A1 (.pfx) ou a Importação Assistida de XML/SPED/e-CAC na aba de Conciliação.
                 </p>
               </div>
             )}
 
-            {/* Senha do Certificado */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-slate-700">
-                  Senha do Certificado Digital:
-                </label>
+                <label className="text-xs font-semibold text-slate-700">Senha do Certificado A1</label>
                 <button
                   type="button"
-                  onClick={() => setMostrarSenha(!mostrarSenha)}
-                  className="text-[11px] text-blue-600 hover:text-blue-800 font-semibold"
+                  onClick={() => setMostrarSenha(prev => !prev)}
+                  className="text-[11px] text-emerald-700 hover:underline font-medium"
                 >
-                  {mostrarSenha ? 'Ocultar' : 'Mostrar Senha'}
+                  {mostrarSenha ? 'Ocultar' : 'Mostrar'}
                 </button>
               </div>
-              <div className="relative">
-                <input
-                  type={mostrarSenha ? 'text' : 'password'}
-                  value={senhaInput}
-                  onChange={e => setSenhaInput(e.target.value)}
-                  placeholder={certificado.senhaSalva ? '•••••••••••• (Já gravada com segurança)' : 'Digite a senha do certificado'}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs font-mono focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                />
-              </div>
-              <p className="text-[10px] text-slate-400">
-                A senha é armazenada localmente com criptografia reversa e nunca é transmitida para terceiros.
+              <input
+                type={mostrarSenha ? 'text' : 'password'}
+                value={senhaInput}
+                onChange={e => setSenhaInput(e.target.value)}
+                placeholder="Digite a senha para validar no servidor"
+                autoComplete="off"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono focus:ring-2 focus:ring-emerald-600 focus:outline-none"
+              />
+              <p className="text-[11px] text-slate-500">
+                A senha é usada apenas na memória do processo servidor e nunca é gravada no navegador ou no Firebase.
               </p>
             </div>
 
-            {/* Botão de Salvar & Vincular */}
             <button
               type="submit"
-              className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs transition shadow-md flex items-center justify-center gap-2"
+              disabled={enviandoCert || !firebaseUser}
+              className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-semibold rounded-lg text-xs transition flex items-center justify-center gap-2"
             >
-              <KeyRound className="w-4 h-4 text-blue-200" />
-              <span>Instalar & Vincular à Empresa</span>
+              <KeyRound className="w-4 h-4 text-emerald-400" />
+              <span>{enviandoCert ? 'Validando PKCS#12...' : 'Validar e Carregar no Cofre do Servidor'}</span>
             </button>
           </form>
 
-          {/* Resultado do Teste SEFAZ */}
           {resultadoTesteSefaz && (
-            <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2 text-xs animate-fadeIn">
+            <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-2 text-xs">
               <div className="flex items-center justify-between">
-                <span className="font-bold text-emerald-900 flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  Teste de WebService Concluído
-                </span>
-                <span className="font-mono text-[10px] text-emerald-700 font-bold">
-                  {resultadoTesteSefaz.tempoRespostaMs}ms
+                <span className="font-bold text-slate-900">Retorno WebService DF-e</span>
+                <span className="font-mono text-[11px] text-slate-600 tabular-nums">
+                  {resultadoTesteSefaz.tempoRespostaMs} ms
                 </span>
               </div>
-              <p className="text-emerald-800 text-[11px] leading-relaxed">
-                Retorno SEFAZ: <strong>{resultadoTesteSefaz.codigoStatus} - {resultadoTesteSefaz.motivo}</strong>
+              <p className="text-slate-700 leading-relaxed">
+                Status <strong>{resultadoTesteSefaz.codigoStatus}</strong> — {resultadoTesteSefaz.motivo}
               </p>
-              <div className="text-[10px] text-slate-500 pt-1 border-t border-emerald-200/60">
-                Testado em: {resultadoTesteSefaz.timestamp} &bull; {resultadoTesteSefaz.ambiente}
+              <div className="text-[11px] text-slate-500 pt-1.5 border-t border-slate-100 tabular-nums">
+                {resultadoTesteSefaz.timestamp} · {resultadoTesteSefaz.ambiente} · {resultadoTesteSefaz.qtdXmlsRetornados} documento(s)
               </div>
             </div>
           )}

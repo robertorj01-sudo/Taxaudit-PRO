@@ -24,7 +24,8 @@ import {
   Globe,
   FolderTree,
   Database,
-  Shuffle
+  Shuffle,
+  ArrowLeftRight
 } from 'lucide-react';
 import { Empresa } from '../types/fiscal';
 
@@ -33,6 +34,7 @@ export type ActiveTab =
   | 'documentos'
   | 'relatorios'
   | 'auditoria'
+  | 'conciliacao'
   | 'manifesto'
   | 'regras'
   | 'ncm'
@@ -102,6 +104,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: ShieldAlert,
       badge: divergenciasCount > 0 ? `${divergenciasCount}` : undefined,
       badgeColor: 'bg-amber-100 text-amber-800'
+    },
+    {
+      id: 'conciliacao',
+      label: 'Conciliação ERP & Reforma',
+      icon: ArrowLeftRight,
+      badge: '2 Camadas',
+      badgeColor: 'bg-emerald-950 text-emerald-300 border border-emerald-500/40'
     },
     {
       id: 'manifesto',

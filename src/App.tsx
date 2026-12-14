@@ -21,6 +21,8 @@ import { SiscomexNcmModal } from './components/SiscomexNcmModal';
 import { CnaeConsultationView } from './components/CnaeConsultationView';
 import { ClassificacaoCfopView } from './components/ClassificacaoCfopView';
 import { InternalDatabaseView } from './components/InternalDatabaseView';
+import { ConciliacaoErpView } from './components/ConciliacaoErpView';
+import { XmlFiscalParser } from './services/xmlParser';
 import {
   DocumentoFiscal,
   Empresa,
@@ -33,6 +35,15 @@ import {
 import { EMPRESA_PADRAO, getDocumentosIniciais } from './services/sampleData';
 import { StorageService } from './services/storageService';
 import { InternalDbService } from './services/internalDbService';
+import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
+import { auth, loginWithGoogle, logoutFirebase } from './firebase';
+import {
+  EmpresaFirestoreRecord,
+  excluirEmpresaFirestore,
+  gerarIdEmpresaValido,
+  listarEmpresasFirestore,
+  salvarEmpresaFirestore
+} from './services/empresaFirebaseService';
 import { DanfeModal } from './components/DanfeModal';
 import { PWAInstallModal } from './components/PWAInstallModal';
 import {
@@ -81,6 +92,11 @@ export default function App() {
   const [showPwaModal, setShowPwaModal] = useState(false);
   const [salvandoEstado, setSalvandoEstado] = useState<'ocioso' | 'salvando' | 'salvo'>('ocioso');
   const [ultimaDataSalva, setUltimaDataSalva] = useState<string | null>(() => StorageService.getUltimaDataSalva());
+  const [authReady, setAuthReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [empresasNuvem, setEmpresasNuvem] = useState<EmpresaFirestoreRecord[]>([]);
+  const [carregandoEmpresasNuvem, setCarregandoEmpresasNuvem] = useState(false);
+  const [erroFirebase, setErroFirebase] = useState<string | null>(null);
 
   // Trilha de Auditoria com registros iniciais persistidos
   const [auditLogs, setAuditLogs] = useState<Registro_GEPAT_Fiscal[]>(() => {
@@ -233,6 +249,146 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [documentos, empresa, usuarios, certificado, licenca, auditLogs]);
 
+  // Monitora autenticação Firebase e carrega os cadastros de empresas do usuário autenticado
+  React.useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, user => {
+      setFirebaseUser(user);
+      setAuthReady(true);
+      if (!user) {
+        setEmpresasNuvem([]);
+      }
+    });
+    return unsubscribe;
+  }, []);
+
+  React.useEffect(() => {
+    if (!authReady || !firebaseUser?.uid) return;
+    let cancelado = false;
+    setCarregandoEmpresasNuvem(true);
+    setErroFirebase(null);
+
+    listarEmpresasFirestore(firebaseUser.uid)
+      .then(lista => {
+        if (cancelado) return;
+        setEmpresasNuvem(lista);
+        setEmpresa(atual => {
+          const correspondente = lista.find(item => item.id === atual.id);
+          if (correspondente) return correspondente;
+          if (atual.id === EMPRESA_PADRAO.id && lista.length > 0) {
+            return lista[0];
+          }
+          return atual;
+        });
+      })
+      .catch(err => {
+        if (cancelado) return;
+        const msg = err instanceof Error ? err.message : 'Falha ao carregar empresas do Firebase.';
+        setErroFirebase(msg);
+      })
+      .finally(() => {
+        if (!cancelado) setCarregandoEmpresasNuvem(false);
+      });
+
+    return () => {
+      cancelado = true;
+    };
+  }, [authReady, firebaseUser?.uid]);
+
+  const handleLoginGoogle = async () => {
+    setErroFirebase(null);
+    try {
+      await loginWithGoogle();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Falha ao autenticar com o Google.';
+      setErroFirebase(msg);
+    }
+  };
+
+  const handleLogoutFirebase = async () => {
+    setErroFirebase(null);
+    try {
+      await logoutFirebase();
+      setEmpresasNuvem([]);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Falha ao encerrar sessão.';
+      setErroFirebase(msg);
+    }
+  };
+
+  const handleSalvarEmpresaNuvem = async (
+    empresaAlvo: Empresa,
+    forcarNovoRegistro = false
+  ): Promise<EmpresaFirestoreRecord | null> => {
+    if (!firebaseUser?.uid) return null;
+    setErroFirebase(null);
+
+    const idLimpo = forcarNovoRegistro
+      ? gerarIdEmpresaValido(`EMP-${Date.now()}`)
+      : gerarIdEmpresaValido(empresaAlvo.id);
+
+    const jaExiste = !forcarNovoRegistro && empresasNuvem.some(item => item.id === idLimpo);
+    const registro = await salvarEmpresaFirestore(
+      { ...empresaAlvo, id: idLimpo },
+      jaExiste
+    );
+
+    setEmpresasNuvem(prev => {
+      const idx = prev.findIndex(item => item.id === registro.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = registro;
+        return next;
+      }
+      return [registro, ...prev];
+    });
+    setEmpresa(registro);
+    StorageService.salvarEmpresa(registro);
+    return registro;
+  };
+
+  const handleExcluirEmpresaNuvem = async (empresaId: string) => {
+    setErroFirebase(null);
+    await excluirEmpresaFirestore(empresaId);
+    setEmpresasNuvem(prev => prev.filter(item => item.id !== empresaId));
+  };
+
+  const handleRecarregarEmpresasNuvem = async () => {
+    if (!firebaseUser?.uid) return;
+    setCarregandoEmpresasNuvem(true);
+    setErroFirebase(null);
+    try {
+      const lista = await listarEmpresasFirestore(firebaseUser.uid);
+      setEmpresasNuvem(lista);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Falha ao atualizar lista de empresas.';
+      setErroFirebase(msg);
+    } finally {
+      setCarregandoEmpresasNuvem(false);
+    }
+  };
+
+  const handleImportarXmlsDfe = (xmls: string[]): number => {
+    let importados = 0;
+    const novosDocs: DocumentoFiscal[] = [];
+    for (const xml of xmls) {
+      try {
+        const doc = XmlFiscalParser.parseNFeXml(xml);
+        novosDocs.push(doc);
+        importados++;
+      } catch {
+        // Ignora resumos ou XMLs não estruturados
+      }
+    }
+    if (novosDocs.length > 0) {
+      setDocumentos(prev => {
+        const chavesExistentes = new Set(prev.map(d => d.chaveAcesso).filter(Boolean));
+        const unicos = novosDocs.filter(d => !d.chaveAcesso || !chavesExistentes.has(d.chaveAcesso));
+        return [...unicos, ...prev];
+      });
+    }
+    return importados;
+  };
+
   const handleAddAuditLog = (
     operacao: any,
     docId: string,
@@ -287,6 +443,7 @@ export default function App() {
               {activeTab === 'documentos' && 'DOCUMENTOS FISCAIS ELETRÔNICOS'}
               {activeTab === 'relatorios' && 'RELATÓRIO MENSAL DE NOTAS FISCAIS'}
               {activeTab === 'auditoria' && 'WORKBENCH DE AUDITORIA & PARECERES'}
+              {activeTab === 'conciliacao' && 'CONCILIAÇÃO ERP & REFORMA TRIBUTÁRIA (2 CAMADAS)'}
               {activeTab === 'manifesto' && 'MANIFESTAÇÃO DO DESTINATÁRIO (SEFAZ MD-E)'}
               {activeTab === 'regras' && 'MOTOR DE REGRAS & HIERARQUIA NORMATIVA'}
               {activeTab === 'ncm' && 'ATUALIZAÇÃO INSTANTÂNEA NCM (PORTAL SISCOMEX CLASSIF)'}
@@ -488,6 +645,18 @@ export default function App() {
               />
             )}
 
+            {activeTab === 'conciliacao' && (
+              <ConciliacaoErpView
+                empresa={empresa}
+                empresasNuvem={empresasNuvem}
+                documentos={documentos}
+                firebaseUser={firebaseUser}
+                onLoginGoogle={handleLoginGoogle}
+                onNavigate={setActiveTab}
+                onAddAuditLog={handleAddAuditLog}
+              />
+            )}
+
             {activeTab === 'manifesto' && (
               <ManifestoDestinatarioView
                 documentos={documentos}
@@ -573,6 +742,16 @@ export default function App() {
                 setEmpresa={setEmpresa}
                 onSave={emp => StorageService.salvarEmpresa(emp)}
                 onNavigate={setActiveTab}
+                authReady={authReady}
+                firebaseUser={firebaseUser}
+                empresasNuvem={empresasNuvem}
+                carregandoEmpresasNuvem={carregandoEmpresasNuvem}
+                erroFirebase={erroFirebase}
+                onLoginGoogle={handleLoginGoogle}
+                onLogoutFirebase={handleLogoutFirebase}
+                onSaveNuvem={handleSalvarEmpresaNuvem}
+                onDeleteNuvem={handleExcluirEmpresaNuvem}
+                onReloadNuvem={handleRecarregarEmpresasNuvem}
               />
             )}
 
@@ -581,8 +760,17 @@ export default function App() {
                 empresa={empresa}
                 certificado={certificado}
                 setCertificado={setCertificado}
-                onSalvar={cert => StorageService.salvarCertificado(cert)}
+                onSalvar={cert =>
+                  StorageService.salvarCertificado({
+                    ...cert,
+                    senhaSalva: false,
+                    senhaHash: undefined
+                  })
+                }
                 onNavigate={setActiveTab}
+                firebaseUser={firebaseUser}
+                onLoginGoogle={handleLoginGoogle}
+                onImportarXmlsDfe={handleImportarXmlsDfe}
               />
             )}
 
