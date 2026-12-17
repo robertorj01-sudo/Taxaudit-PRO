@@ -9,6 +9,7 @@ import {
   StatusBancoInterno
 } from '../types/fiscal';
 import { EMPRESA_PADRAO, USUARIOS_PADRAO, CERTIFICADO_PADRAO, LICENCA_PADRAO, getDocumentosIniciais } from './sampleData';
+import { normalizarLicencaLegada } from './assinaturaService';
 
 const DB_NAME = 'TaxAuditFiscalDB_v2';
 const DB_VERSION = 2;
@@ -388,10 +389,10 @@ export class InternalDbService {
 
         return {
           documentos: docs,
-          empresa: empList[0] || EMPRESA_PADRAO,
+          empresa: empList[0] ? { ...EMPRESA_PADRAO, ...empList[0] } : EMPRESA_PADRAO,
           usuarios: usrList.length > 0 ? usrList : USUARIOS_PADRAO,
           certificado: certList[0] || CERTIFICADO_PADRAO,
-          licenca: licList[0] || LICENCA_PADRAO,
+          licenca: normalizarLicencaLegada(licList[0]) || LICENCA_PADRAO,
           logs: logList,
           arquivosXml: xmlList,
           fonte: 'INDEXED_DB',
@@ -409,23 +410,25 @@ export class InternalDbService {
         const resJson = await resp.json();
         if (resJson.sucesso && resJson.dados && Array.isArray(resJson.dados.documentos) && resJson.dados.documentos.length > 0) {
           const d = resJson.dados;
+          const empresaNorm = d.empresa ? { ...EMPRESA_PADRAO, ...d.empresa } : EMPRESA_PADRAO;
+          const licencaNorm = normalizarLicencaLegada(d.licenca) || LICENCA_PADRAO;
           // Migrar automaticamente para o IndexedDB local
           this.salvarTudo({
             documentos: d.documentos,
-            empresa: d.empresa || EMPRESA_PADRAO,
+            empresa: empresaNorm,
             usuarios: d.usuarios || USUARIOS_PADRAO,
             certificado: d.certificado || CERTIFICADO_PADRAO,
-            licenca: d.licenca || LICENCA_PADRAO,
+            licenca: licencaNorm,
             logs: d.logs || [],
             arquivosXml: d.arquivosXml || []
           }).catch(() => {});
 
           return {
             documentos: d.documentos,
-            empresa: d.empresa || EMPRESA_PADRAO,
+            empresa: empresaNorm,
             usuarios: d.usuarios || USUARIOS_PADRAO,
             certificado: d.certificado || CERTIFICADO_PADRAO,
-            licenca: d.licenca || LICENCA_PADRAO,
+            licenca: licencaNorm,
             logs: d.logs || [],
             arquivosXml: d.arquivosXml || [],
             fonte: 'SERVIDOR_LOCAL',
@@ -444,13 +447,13 @@ export class InternalDbService {
         const parsedDocs = JSON.parse(lsDocs);
         if (Array.isArray(parsedDocs) && parsedDocs.length > 0) {
           const lsEmpresa = localStorage.getItem('TAXAUDIT_EMPRESA_CONFIG_V3');
-          const empresa = lsEmpresa ? JSON.parse(lsEmpresa) : EMPRESA_PADRAO;
+          const empresa = lsEmpresa ? { ...EMPRESA_PADRAO, ...JSON.parse(lsEmpresa) } : EMPRESA_PADRAO;
           const lsUsuarios = localStorage.getItem('TAXAUDIT_USUARIOS_V3');
           const usuarios = lsUsuarios ? JSON.parse(lsUsuarios) : USUARIOS_PADRAO;
           const lsCert = localStorage.getItem('TAXAUDIT_CERTIFICADO_V3');
           const cert = lsCert ? JSON.parse(lsCert) : CERTIFICADO_PADRAO;
           const lsLic = localStorage.getItem('TAXAUDIT_LICENCA_V3');
-          const lic = lsLic ? JSON.parse(lsLic) : LICENCA_PADRAO;
+          const lic = (lsLic ? normalizarLicencaLegada(JSON.parse(lsLic)) : null) || LICENCA_PADRAO;
           const lsLogs = localStorage.getItem('TAXAUDIT_AUDIT_LOGS_V3');
           const logs = lsLogs ? JSON.parse(lsLogs) : [];
 

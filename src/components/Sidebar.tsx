@@ -62,6 +62,8 @@ interface SidebarProps {
   onOpenPWAInstall?: () => void;
   onSalvar?: () => void;
   totalDocumentos?: number;
+  assinaturaLabel?: string;
+  assinaturaAtiva?: boolean;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -72,7 +74,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   empresa,
   onOpenPWAInstall,
   onSalvar,
-  totalDocumentos
+  totalDocumentos,
+  assinaturaLabel,
+  assinaturaAtiva = true
 }) => {
   const [salvandoSidebar, setSalvandoSidebar] = useState(false);
 
@@ -171,10 +175,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'licenca',
-      label: 'Licença Premium',
+      label: 'Assinatura PRO',
       icon: Sparkles,
-      badge: 'Vitalício',
-      badgeColor: 'bg-amber-950 text-amber-300 border border-amber-500/40'
+      badge: assinaturaLabel || 'Planos',
+      badgeColor: assinaturaAtiva
+        ? 'bg-emerald-950 text-emerald-300 border border-emerald-500/40'
+        : 'bg-rose-950 text-rose-300 border border-rose-500/40'
     },
     {
       id: 'manual',

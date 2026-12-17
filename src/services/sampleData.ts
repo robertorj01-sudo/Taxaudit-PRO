@@ -24,7 +24,15 @@ export const EMPRESA_PADRAO: Empresa = {
   bairro: 'Bela Vista',
   cep: '01310-100',
   aliquotaIcmsPadrao: 18,
-  aproveitamentoCreditoInsumos: 100
+  aproveitamentoCreditoInsumos: 100,
+  plano: 'TAXAUDIT_PRO',
+  ciclo: 'anual',
+  status: 'ativo',
+  dataInicioAssinatura: '2026-06-01',
+  dataExpiracao: '2027-06-01',
+  renovacaoAutomatica: true,
+  gatewayPagamento: 'sandbox',
+  valorCiclo: 1368
 };
 
 export const USUARIOS_PADRAO: UsuarioApp[] = [
@@ -99,30 +107,35 @@ export const CERTIFICADO_PADRAO: CertificadoDigitalInfo = {
 
 export const LICENCA_PADRAO: LicencaComercial = {
   ativa: true,
-  plano: 'VITALICIO_PREMIUM',
-  chaveLicenca: 'PRO-LIFETIME-BR-2026-F89A-42C1-90B7',
+  plano: 'TAXAUDIT_PRO',
+  ciclo: 'anual',
+  status: 'ativo',
+  chaveLicenca: 'TA-PRO-ANUAL-2026-F89A-42C1',
   empresaLicenciada: 'BRASIL FISCAL & TRIBUTOS INDÚSTRIA E COMÉRCIO S/A',
   cnpjLicenciado: '12.345.678/0001-90',
   emailTitular: 'roberto.pereira@empresa.com.br',
-  dataAtivacao: '2026-09-15',
-  validade: 'Vitalícia (Sem Expiração - Lifetime Access)',
-  statusPagamento: 'PAGO_VITALICIO',
-  valorPago: 2490.00,
-  formaPagamento: 'PIX Institucional / Ativação Imediata',
-  idTransacao: 'TX-PIX-982147365-LIFETIME',
+  dataAtivacao: '2026-06-01',
+  dataExpiracao: '2027-06-01',
+  validade: 'Ciclo Anual (Renovação em 2027-06-01)',
+  renovacaoAutomatica: true,
+  statusPagamento: 'ATIVO',
+  valorPago: 1368.0,
+  valorMensalEquivalente: 114.0,
+  formaPagamento: 'Cartão / PIX Recorrente',
+  gatewayPagamento: 'sandbox',
+  idTransacao: 'TX-ANUAL-982147365',
   modulosHabilitados: [
     'Auditoria Fiscal Inteligente Explicável',
-    'Validação Normativa & Motor de Regras',
+    'Conciliação ERP em 2 Camadas & Reforma IBS/CBS (LC 214)',
     'Escrituração EFD ICMS/IPI (SPED Fiscal)',
     'Integração TOTVS Protheus (ADVPL/REST)',
     'Manifestação do Destinatário (SEFAZ MD-e)',
-    'Reforma Tributária IBS/CBS (EC 132/LC 214)',
-    'Certificado Digital ICP-Brasil A1/A3',
+    'Certificado Digital ICP-Brasil A1',
     'Gestão Multi-Usuários e Perfis de Acesso',
-    'Trilha de Auditoria Imutável (CGU/TCU)'
+    'Trilha de Auditoria Imutável'
   ],
   limiteNotasFiscais: 'Ilimitado (Sem restrição de volume)',
-  suporteTecnico: 'Prioritário Especializado 24/7'
+  suporteTecnico: 'Prioritário (12h)'
 };
 
 // XML de Exemplo 1: Operação Interestadual com CFOP interno indevido (5102) e Alíquota 18% em vez de 7%

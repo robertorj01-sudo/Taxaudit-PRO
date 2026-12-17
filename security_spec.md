@@ -8,6 +8,7 @@
 3. **Verified Email Mandate**: Only authenticated users with `request.auth.token.email_verified == true` may read, list, create, update, or delete records.
 4. **Certificate Boundary**: `.pfx` / `.p12` binary files and passphrases are NEVER stored in Firestore or browser storage; they remain strictly in backend server memory (`server.ts`).
 5. **Temporal & Schema Integrity**: `createdAt == request.time` (immutable) and `updatedAt == request.time`; bounded arrays (`divergencias.size() <= 15`) and strict `hasOnly()` key enforcement on create and update.
+6. **Subscription Integrity**: Optional subscription attributes on `/empresas/{empresaId}` (`plano`, `ciclo`, `status`, `dataInicioAssinatura`, `dataExpiracao`, `renovacaoAutomatica`, `gatewayPagamento`, `ultimoPagamentoId`, `valorCiclo`) are strictly constrained to allowlisted enums, `YYYY-MM-DD` date formats, and bounded numbers.
 
 ## 2. The "Dirty Dozen" Payloads (Expected: PERMISSION_DENIED)
 1. **Unauthenticated Create**: Create `/empresas/emp_001` or `/lotes_conciliacao/lote_001` with `request.auth == null`.

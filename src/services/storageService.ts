@@ -1,6 +1,7 @@
 import { DocumentoFiscal, Empresa, Registro_GEPAT_Fiscal, UsuarioApp, CertificadoDigitalInfo, LicencaComercial, ArquivoXmlSalvo } from '../types/fiscal';
 import { EMPRESA_PADRAO, USUARIOS_PADRAO, CERTIFICADO_PADRAO, LICENCA_PADRAO, getDocumentosIniciais } from './sampleData';
 import { InternalDbService } from './internalDbService';
+import { normalizarLicencaLegada } from './assinaturaService';
 
 const STORAGE_KEYS = {
   DOCUMENTOS: 'TAXAUDIT_DOCUMENTOS_FISCAIS_V4',
@@ -54,7 +55,10 @@ export class StorageService {
     try {
       const data = localStorage.getItem(STORAGE_KEYS.EMPRESA);
       if (data) {
-        return JSON.parse(data);
+        const parsed = JSON.parse(data);
+        if (parsed && typeof parsed === 'object') {
+          return { ...EMPRESA_PADRAO, ...parsed };
+        }
       }
     } catch (e) {
       console.warn('Falha ao carregar empresa do localStorage:', e);
@@ -142,7 +146,7 @@ export class StorageService {
     try {
       const data = localStorage.getItem(STORAGE_KEYS.LICENCA);
       if (data) {
-        return JSON.parse(data);
+        return normalizarLicencaLegada(JSON.parse(data)) || LICENCA_PADRAO;
       }
     } catch (e) {
       console.warn('Falha ao carregar licença:', e);
@@ -225,7 +229,7 @@ export class StorageService {
     licenca?: LicencaComercial
   ): void {
     const backup = {
-      versao: 'TAXAUDIT_PRO_3.0_LIFETIME',
+      versao: 'TAXAUDIT_PRO_SUBSCRIPTION',
       dataExportacao: new Date().toISOString(),
       totalDocumentos: documentos.length,
       empresa: empresa || null,

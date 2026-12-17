@@ -84,6 +84,15 @@ service cloud.firestore {
           'aliquotaIbsPadrao',
           'aliquotaCbsPadrao',
           'anoTransicaoReforma',
+          'plano',
+          'ciclo',
+          'status',
+          'dataInicioAssinatura',
+          'dataExpiracao',
+          'renovacaoAutomatica',
+          'gatewayPagamento',
+          'ultimoPagamentoId',
+          'valorCiclo',
           'createdAt',
           'updatedAt'
         ])
@@ -133,6 +142,15 @@ service cloud.firestore {
         && (!('aliquotaIbsPadrao' in data) || (data.aliquotaIbsPadrao is number && data.aliquotaIbsPadrao >= 0 && data.aliquotaIbsPadrao <= 100))
         && (!('aliquotaCbsPadrao' in data) || (data.aliquotaCbsPadrao is number && data.aliquotaCbsPadrao >= 0 && data.aliquotaCbsPadrao <= 100))
         && (!('anoTransicaoReforma' in data) || (data.anoTransicaoReforma is number && data.anoTransicaoReforma >= 2026 && data.anoTransicaoReforma <= 2033))
+        && (!('plano' in data) || (data.plano is string && data.plano in ['TAXAUDIT_PRO']))
+        && (!('ciclo' in data) || (data.ciclo is string && data.ciclo in ['mensal', 'semestral', 'anual', 'bienal']))
+        && (!('status' in data) || (data.status is string && data.status in ['ativo', 'vencido', 'cancelado']))
+        && (!('dataInicioAssinatura' in data) || (data.dataInicioAssinatura is string && data.dataInicioAssinatura.size() <= 20 && data.dataInicioAssinatura.matches('^\\d{4}-\\d{2}-\\d{2}$')))
+        && (!('dataExpiracao' in data) || (data.dataExpiracao is string && data.dataExpiracao.size() <= 20 && data.dataExpiracao.matches('^\\d{4}-\\d{2}-\\d{2}$')))
+        && (!('renovacaoAutomatica' in data) || (data.renovacaoAutomatica is bool))
+        && (!('gatewayPagamento' in data) || (data.gatewayPagamento is string && data.gatewayPagamento in ['asaas', 'mercadopago', 'stripe', 'sandbox']))
+        && (!('ultimoPagamentoId' in data) || (data.ultimoPagamentoId is string && data.ultimoPagamentoId.size() <= 128))
+        && (!('valorCiclo' in data) || (data.valorCiclo is number && data.valorCiclo >= 0 && data.valorCiclo <= 100000))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -165,6 +183,15 @@ service cloud.firestore {
           'aliquotaIbsPadrao',
           'aliquotaCbsPadrao',
           'anoTransicaoReforma',
+          'plano',
+          'ciclo',
+          'status',
+          'dataInicioAssinatura',
+          'dataExpiracao',
+          'renovacaoAutomatica',
+          'gatewayPagamento',
+          'ultimoPagamentoId',
+          'valorCiclo',
           'updatedAt'
         ]);
     }

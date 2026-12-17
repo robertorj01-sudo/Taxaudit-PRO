@@ -34,6 +34,15 @@ export interface Empresa {
   aliquotaIbsPadrao?: number;
   aliquotaCbsPadrao?: number;
   anoTransicaoReforma?: number;
+  plano?: 'TAXAUDIT_PRO';
+  ciclo?: CicloAssinatura;
+  status?: StatusAssinatura;
+  dataInicioAssinatura?: string;
+  dataExpiracao?: string;
+  renovacaoAutomatica?: boolean;
+  gatewayPagamento?: GatewayPagamento;
+  ultimoPagamentoId?: string;
+  valorCiclo?: number;
 }
 
 export type PerfilUsuarioApp =
@@ -79,20 +88,30 @@ export interface CertificadoDigitalInfo {
   tamanhoBytes?: number;
 }
 
-export type TipoPlanoLicenca = 'VITALICIO_PREMIUM' | 'ENTERPRISE_LIFETIME' | 'TRIAL';
+export type TipoPlanoLicenca = 'TAXAUDIT_PRO' | 'TRIAL';
+export type CicloAssinatura = 'mensal' | 'semestral' | 'anual' | 'bienal';
+export type StatusAssinatura = 'ativo' | 'vencido' | 'cancelado';
+export type GatewayPagamento = 'asaas' | 'mercadopago' | 'stripe' | 'sandbox';
+export type MetodoPagamento = 'PIX' | 'CARTAO' | 'BOLETO';
 
 export interface LicencaComercial {
   ativa: boolean;
   plano: TipoPlanoLicenca;
+  ciclo: CicloAssinatura;
+  status: StatusAssinatura;
   chaveLicenca: string;
   empresaLicenciada: string;
   cnpjLicenciado: string;
   emailTitular: string;
   dataAtivacao: string;
+  dataExpiracao: string;
   validade: string;
-  statusPagamento: 'PAGO_VITALICIO' | 'PENDENTE' | 'DEMO';
+  renovacaoAutomatica: boolean;
+  statusPagamento: 'ATIVO' | 'PENDENTE' | 'VENCIDO' | 'CANCELADO';
   valorPago?: number;
+  valorMensalEquivalente?: number;
   formaPagamento?: string;
+  gatewayPagamento?: GatewayPagamento;
   idTransacao?: string;
   modulosHabilitados: string[];
   limiteNotasFiscais: string;

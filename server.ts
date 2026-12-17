@@ -1,5 +1,6 @@
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import https from 'node:https';
@@ -328,14 +329,643 @@ function executarDistribuicaoDfeMtls(params: {
   });
 }
 
+type CicloAssinaturaServer = 'mensal' | 'semestral' | 'anual' | 'bienal';
+type GatewayPagamentoServer = 'asaas' | 'mercadopago' | 'stripe' | 'sandbox';
+type MetodoPagamentoServer = 'PIX' | 'CARTAO' | 'BOLETO';
+
+interface PlanoServerDef {
+  ciclo: CicloAssinaturaServer;
+  meses: number;
+  valorCiclo: number;
+  titulo: string;
+}
+
+const ASSINATURA_CATALOG: Record<CicloAssinaturaServer, PlanoServerDef> = {
+  mensal: { ciclo: 'mensal', meses: 1, valorCiclo: 149, titulo: 'TaxAudit PRO Mensal' },
+  semestral: { ciclo: 'semestral', meses: 6, valorCiclo: 774, titulo: 'TaxAudit PRO Semestral (6 meses)' },
+  anual: { ciclo: 'anual', meses: 12, valorCiclo: 1368, titulo: 'TaxAudit PRO Anual (12 meses)' },
+  bienal: { ciclo: 'bienal', meses: 24, valorCiclo: 2376, titulo: 'TaxAudit PRO Bienal (24 meses)' }
+};
+
+interface CheckoutSessionEntry {
+  checkoutId: string;
+  uid: string;
+  empresaId: string;
+  cnpj: string;
+  razaoSocial: string;
+  email: string;
+  ciclo: CicloAssinaturaServer;
+  valorCiclo: number;
+  renovacaoAutomatica: boolean;
+  metodoPagamento: MetodoPagamentoServer;
+  gateway: GatewayPagamentoServer;
+  modoSandbox: boolean;
+  gatewayPaymentId?: string;
+  checkoutUrl?: string;
+  statusPagamento: 'PENDENTE' | 'APROVADO' | 'FALHOU';
+  dataInicioAssinatura?: string;
+  dataExpiracao?: string;
+  createdAtMs: number;
+}
+
+const checkoutVault = new Map<string, CheckoutSessionEntry>();
+const CHECKOUT_TTL_MS = 24 * 60 * 60 * 1000;
+const SUBSCRIPTION_HMAC_SECRET =
+  process.env.SUBSCRIPTION_TOKEN_SECRET || crypto.randomBytes(32).toString('hex');
+
+function pruneExpiredCheckouts(): void {
+  const now = Date.now();
+  for (const [id, item] of checkoutVault.entries()) {
+    if (now - item.createdAtMs > CHECKOUT_TTL_MS) {
+      checkoutVault.delete(id);
+    }
+  }
+}
+
+function addMonthsIsoDate(baseIso: string, months: number): string {
+  const d = new Date(`${baseIso}T12:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + months);
+  return d.toISOString().slice(0, 10);
+}
+
+function resolveSafeAppUrl(): string {
+  const candidate = (process.env.APP_URL || '').trim();
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.origin;
+    }
+  } catch {
+    // Fallback local seguro
+  }
+  return `http://localhost:${PORT}`;
+}
+
+function safeTimingEqualHexOrUtf8(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf-8');
+  const bufB = Buffer.from(b, 'utf-8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function buildAssinaturaActivationPayload(session: CheckoutSessionEntry) {
+  const inicio = session.dataInicioAssinatura || new Date().toISOString().slice(0, 10);
+  const expira =
+    session.dataExpiracao ||
+    addMonthsIsoDate(inicio, ASSINATURA_CATALOG[session.ciclo].meses);
+  const proofData = `${session.uid}:${session.empresaId}:${session.ciclo}:${expira}:${session.checkoutId}`;
+  const comprovanteHmac = crypto
+    .createHmac('sha256', SUBSCRIPTION_HMAC_SECRET)
+    .update(proofData)
+    .digest('hex')
+    .slice(0, 32);
+
+  return {
+    plano: 'TAXAUDIT_PRO' as const,
+    ciclo: session.ciclo,
+    status: 'ativo' as const,
+    dataInicioAssinatura: inicio,
+    dataExpiracao: expira,
+    renovacaoAutomatica: session.renovacaoAutomatica,
+    gatewayPagamento: session.gateway,
+    ultimoPagamentoId: session.gatewayPaymentId || session.checkoutId,
+    valorCiclo: session.valorCiclo,
+    comprovanteHmac
+  };
+}
+
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
+
+  // Webhook de pagamento usa payload raw para validação criptográfica HMAC antes do parser JSON global
+  app.post(
+    '/api/webhooks/pagamento',
+    express.raw({ type: 'application/json', limit: '1mb' }),
+    (req: Request, res: Response) => {
+      pruneExpiredCheckouts();
+      const rawBuffer = Buffer.isBuffer(req.body)
+        ? req.body
+        : Buffer.from(typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {}));
+      const rawBodyStr = rawBuffer.toString('utf-8');
+
+      let eventPayload: Record<string, unknown> = {};
+      try {
+        eventPayload = JSON.parse(rawBodyStr) as Record<string, unknown>;
+      } catch {
+        res.status(400).json({ sucesso: false, erro: 'Payload JSON inválido no webhook.' });
+        return;
+      }
+
+      const stripeSigHeader = req.headers['stripe-signature'];
+      const mpSigHeader = req.headers['x-signature'];
+      const asaasTokenHeader = req.headers['asaas-access-token'];
+
+      let verifiedGateway: GatewayPagamentoServer | null = null;
+      let targetCheckoutId = '';
+      let targetGatewayPaymentId = '';
+      let isPaidEvent = false;
+
+      // 1. Verificação Asaas
+      if (typeof asaasTokenHeader === 'string' && process.env.ASAAS_WEBHOOK_TOKEN) {
+        if (!safeTimingEqualHexOrUtf8(asaasTokenHeader, process.env.ASAAS_WEBHOOK_TOKEN)) {
+          res.status(401).json({ sucesso: false, erro: 'Token de webhook Asaas inválido.' });
+          return;
+        }
+        verifiedGateway = 'asaas';
+        const evt = String(eventPayload.event || '');
+        const paymentObj = (eventPayload.payment || {}) as Record<string, unknown>;
+        targetCheckoutId = String(paymentObj.externalReference || '');
+        targetGatewayPaymentId = String(paymentObj.id || '');
+        isPaidEvent = evt === 'PAYMENT_CONFIRMED' || evt === 'PAYMENT_RECEIVED';
+      }
+      // 2. Verificação Stripe
+      else if (typeof stripeSigHeader === 'string' && process.env.STRIPE_WEBHOOK_SECRET) {
+        const parts = Object.fromEntries(
+          stripeSigHeader.split(',').map(p => p.split('='))
+        ) as Record<string, string>;
+        if (!parts.t || !parts.v1) {
+          res.status(401).json({ sucesso: false, erro: 'Assinatura Stripe ausente.' });
+          return;
+        }
+        const expectedSig = crypto
+          .createHmac('sha256', process.env.STRIPE_WEBHOOK_SECRET)
+          .update(`${parts.t}.${rawBodyStr}`)
+          .digest('hex');
+        if (!safeTimingEqualHexOrUtf8(parts.v1, expectedSig)) {
+          res.status(401).json({ sucesso: false, erro: 'Assinatura Stripe inválida.' });
+          return;
+        }
+        verifiedGateway = 'stripe';
+        const evtType = String(eventPayload.type || '');
+        const dataObj = ((eventPayload.data as Record<string, unknown>)?.object ||
+          {}) as Record<string, unknown>;
+        targetCheckoutId = String(
+          dataObj.client_reference_id ||
+            ((dataObj.metadata as Record<string, unknown>)?.checkoutId || '')
+        );
+        targetGatewayPaymentId = String(dataObj.id || '');
+        isPaidEvent =
+          evtType === 'checkout.session.completed' || evtType === 'invoice.paid';
+      }
+      // 3. Verificação Mercado Pago
+      else if (typeof mpSigHeader === 'string' && process.env.MERCADOPAGO_WEBHOOK_SECRET) {
+        const mpParts = Object.fromEntries(
+          mpSigHeader.split(',').map(p => p.trim().split('='))
+        ) as Record<string, string>;
+        const reqId = String(req.headers['x-request-id'] || '');
+        const dataObj = (eventPayload.data || {}) as Record<string, unknown>;
+        const dataId = String(dataObj.id || req.query['data.id'] || '');
+        if (!mpParts.ts || !mpParts.v1 || !dataId) {
+          res.status(401).json({ sucesso: false, erro: 'Assinatura Mercado Pago incompleta.' });
+          return;
+        }
+        const manifest = `id:${dataId};request-id:${reqId};ts:${mpParts.ts};`;
+        const expectedMp = crypto
+          .createHmac('sha256', process.env.MERCADOPAGO_WEBHOOK_SECRET)
+          .update(manifest)
+          .digest('hex');
+        if (!safeTimingEqualHexOrUtf8(mpParts.v1, expectedMp)) {
+          res.status(401).json({ sucesso: false, erro: 'Assinatura Mercado Pago inválida.' });
+          return;
+        }
+        verifiedGateway = 'mercadopago';
+        targetCheckoutId = String(eventPayload.external_reference || '');
+        targetGatewayPaymentId = dataId;
+        isPaidEvent =
+          String(eventPayload.action || '').includes('payment') ||
+          String(eventPayload.type || '') === 'payment';
+      } else {
+        res.status(401).json({
+          sucesso: false,
+          erro: 'Webhook não autenticado ou segredo do provedor não configurado.'
+        });
+        return;
+      }
+
+      if (verifiedGateway && isPaidEvent) {
+        const matched =
+          (targetCheckoutId && checkoutVault.get(targetCheckoutId)) ||
+          Array.from(checkoutVault.values()).find(
+            s => targetGatewayPaymentId && s.gatewayPaymentId === targetGatewayPaymentId
+          );
+
+        if (matched) {
+          const inicio = new Date().toISOString().slice(0, 10);
+          matched.statusPagamento = 'APROVADO';
+          matched.dataInicioAssinatura = inicio;
+          matched.dataExpiracao = addMonthsIsoDate(
+            inicio,
+            ASSINATURA_CATALOG[matched.ciclo].meses
+          );
+          if (targetGatewayPaymentId) {
+            matched.gatewayPaymentId = targetGatewayPaymentId;
+          }
+        }
+      }
+
+      res.json({ received: true, verifiedGateway });
+    }
+  );
+
   app.use(express.json({ limit: '4mb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ status: 'ok', timestamp: new Date().toISOString() });
   });
+
+  app.get('/api/assinatura/config', (_req: Request, res: Response) => {
+    const asaasConfigurado = Boolean(process.env.ASAAS_API_KEY);
+    const mercadopagoConfigurado = Boolean(process.env.MERCADOPAGO_ACCESS_TOKEN);
+    const stripeConfigurado = Boolean(process.env.STRIPE_SECRET_KEY);
+    const preferred = (process.env.PAYMENT_GATEWAY || '').toLowerCase();
+    const gatewayPadrao: GatewayPagamentoServer =
+      preferred === 'asaas' && asaasConfigurado
+        ? 'asaas'
+        : preferred === 'mercadopago' && mercadopagoConfigurado
+        ? 'mercadopago'
+        : preferred === 'stripe' && stripeConfigurado
+        ? 'stripe'
+        : asaasConfigurado
+        ? 'asaas'
+        : mercadopagoConfigurado
+        ? 'mercadopago'
+        : stripeConfigurado
+        ? 'stripe'
+        : 'sandbox';
+
+    res.json({
+      sucesso: true,
+      asaasConfigurado,
+      mercadopagoConfigurado,
+      stripeConfigurado,
+      gatewayPadrao,
+      webhookEndpoint: '/api/webhooks/pagamento'
+    });
+  });
+
+  app.post(
+    '/api/assinatura/checkout',
+    verifyFirebaseCaller,
+    async (req: AuthenticatedRequest, res: Response) => {
+      pruneExpiredCheckouts();
+      const uid = req.authUid;
+      if (!uid) {
+        res.status(401).json({ sucesso: false, erro: 'Usuário não autenticado.' });
+        return;
+      }
+
+      const body = req.body as {
+        empresaId?: unknown;
+        cnpj?: unknown;
+        razaoSocial?: unknown;
+        email?: unknown;
+        ciclo?: unknown;
+        metodoPagamento?: unknown;
+        gateway?: unknown;
+        renovacaoAutomatica?: unknown;
+      };
+
+      const ciclo = String(body.ciclo || '') as CicloAssinaturaServer;
+      if (!Object.prototype.hasOwnProperty.call(ASSINATURA_CATALOG, ciclo)) {
+        res.status(400).json({ sucesso: false, erro: 'Ciclo de assinatura inválido.' });
+        return;
+      }
+
+      const planoDef = ASSINATURA_CATALOG[ciclo];
+      const metodoPagamento: MetodoPagamentoServer =
+        body.metodoPagamento === 'CARTAO'
+          ? 'CARTAO'
+          : body.metodoPagamento === 'BOLETO'
+          ? 'BOLETO'
+          : 'PIX';
+      const renovacaoAutomatica =
+        typeof body.renovacaoAutomatica === 'boolean' ? body.renovacaoAutomatica : true;
+      const requestedGateway = String(body.gateway || 'sandbox') as GatewayPagamentoServer;
+      const empresaId = String(body.empresaId || 'EMP-001').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) || 'EMP-001';
+      const cnpj = String(body.cnpj || '').replace(/\D/g, '').slice(0, 14);
+      const razaoSocial = String(body.razaoSocial || 'Empresa TaxAudit PRO').trim().slice(0, 120);
+      const email = String(body.email || req.authEmail || '').trim().slice(0, 160);
+
+      const checkoutId = `CHK-${Date.now()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+      const appUrl = resolveSafeAppUrl();
+
+      let activeGateway: GatewayPagamentoServer = 'sandbox';
+      let modoSandbox = true;
+      let checkoutUrl: string | undefined;
+      let gatewayPaymentId: string | undefined;
+      let pixCopiaECola: string | undefined;
+
+      try {
+        if (requestedGateway === 'stripe' && process.env.STRIPE_SECRET_KEY) {
+          activeGateway = 'stripe';
+          modoSandbox = false;
+          const form = new URLSearchParams();
+          form.append('mode', 'payment');
+          form.append('success_url', `${appUrl}/?checkout_status=sucesso&checkout_id=${checkoutId}`);
+          form.append('cancel_url', `${appUrl}/?checkout_status=cancelado&checkout_id=${checkoutId}`);
+          form.append('client_reference_id', checkoutId);
+          if (email) form.append('customer_email', email);
+          form.append('line_items[0][quantity]', '1');
+          form.append('line_items[0][price_data][currency]', 'brl');
+          form.append('line_items[0][price_data][unit_amount]', String(planoDef.valorCiclo * 100));
+          form.append('line_items[0][price_data][product_data][name]', planoDef.titulo);
+          form.append('metadata[checkoutId]', checkoutId);
+          form.append('metadata[uid]', uid);
+          form.append('metadata[empresaId]', empresaId);
+          form.append('metadata[ciclo]', ciclo);
+
+          const stripeResp = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}`,
+              'Content-Type': 'application/x-www-form-urlencoded'
+            },
+            body: form.toString()
+          });
+          const stripeData = (await stripeResp.json()) as {
+            id?: string;
+            url?: string;
+            error?: { message?: string };
+          };
+          if (!stripeResp.ok || !stripeData.url) {
+            throw new Error(stripeData.error?.message || 'Erro ao criar sessão no Stripe.');
+          }
+          gatewayPaymentId = stripeData.id;
+          checkoutUrl = stripeData.url;
+        } else if (requestedGateway === 'mercadopago' && process.env.MERCADOPAGO_ACCESS_TOKEN) {
+          activeGateway = 'mercadopago';
+          modoSandbox = false;
+          const mpResp = await fetch('https://api.mercadopago.com/checkout/preferences', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${process.env.MERCADOPAGO_ACCESS_TOKEN}`,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              items: [
+                {
+                  id: `taxaudit-pro-${ciclo}`,
+                  title: planoDef.titulo,
+                  quantity: 1,
+                  currency_id: 'BRL',
+                  unit_price: planoDef.valorCiclo
+                }
+              ],
+              payer: email ? { email } : undefined,
+              external_reference: checkoutId,
+              notification_url: `${appUrl}/api/webhooks/pagamento`,
+              back_urls: {
+                success: `${appUrl}/?checkout_status=sucesso&checkout_id=${checkoutId}`,
+                pending: `${appUrl}/?checkout_status=pendente&checkout_id=${checkoutId}`,
+                failure: `${appUrl}/?checkout_status=cancelado&checkout_id=${checkoutId}`
+              },
+              auto_return: 'approved'
+            })
+          });
+          const mpData = (await mpResp.json()) as {
+            id?: string;
+            init_point?: string;
+            sandbox_init_point?: string;
+            message?: string;
+          };
+          if (!mpResp.ok || (!mpData.init_point && !mpData.sandbox_init_point)) {
+            throw new Error(mpData.message || 'Erro ao criar preferência no Mercado Pago.');
+          }
+          gatewayPaymentId = mpData.id;
+          checkoutUrl = mpData.init_point || mpData.sandbox_init_point;
+        } else if (requestedGateway === 'asaas' && process.env.ASAAS_API_KEY) {
+          activeGateway = 'asaas';
+          modoSandbox = false;
+          const asaasBase =
+            process.env.ASAAS_ENV === 'production'
+              ? 'https://api.asaas.com/v3'
+              : 'https://api-sandbox.asaas.com/v3';
+
+          const custResp = await fetch(`${asaasBase}/customers`, {
+            method: 'POST',
+            headers: {
+              access_token: process.env.ASAAS_API_KEY,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              name: razaoSocial,
+              cpfCnpj: cnpj || undefined,
+              email: email || undefined
+            })
+          });
+          const custData = (await custResp.json()) as {
+            id?: string;
+            errors?: Array<{ description?: string }>;
+          };
+          if (!custResp.ok || !custData.id) {
+            throw new Error(
+              custData.errors?.[0]?.description || 'Erro ao registrar cliente no Asaas.'
+            );
+          }
+
+          const dueDate = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+          const billingType =
+            metodoPagamento === 'CARTAO'
+              ? 'CREDIT_CARD'
+              : metodoPagamento === 'BOLETO'
+              ? 'BOLETO'
+              : 'PIX';
+
+          const payResp = await fetch(`${asaasBase}/payments`, {
+            method: 'POST',
+            headers: {
+              access_token: process.env.ASAAS_API_KEY,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              customer: custData.id,
+              billingType,
+              value: planoDef.valorCiclo,
+              dueDate,
+              description: planoDef.titulo,
+              externalReference: checkoutId
+            })
+          });
+          const payData = (await payResp.json()) as {
+            id?: string;
+            invoiceUrl?: string;
+            errors?: Array<{ description?: string }>;
+          };
+          if (!payResp.ok || !payData.id) {
+            throw new Error(
+              payData.errors?.[0]?.description || 'Erro ao gerar cobrança no Asaas.'
+            );
+          }
+          gatewayPaymentId = payData.id;
+          checkoutUrl = payData.invoiceUrl;
+        } else {
+          // Modo Sandbox local/preview até que as credenciais do gateway sejam configuradas nos Secrets
+          activeGateway = 'sandbox';
+          modoSandbox = true;
+          gatewayPaymentId = `SBX-${checkoutId}`;
+          if (metodoPagamento === 'PIX') {
+            pixCopiaECola = `00020126580014BR.GOV.BCB.PIX0136TAXAUDIT-PRO-${checkoutId}5204000053039865407${planoDef.valorCiclo.toFixed(2)}5802BR5913TAXAUDIT PRO6009SAO PAULO62070503***6304ABCD`;
+          }
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Erro ao iniciar checkout no gateway.';
+        res.status(502).json({ sucesso: false, erro: msg });
+        return;
+      }
+
+      const entry: CheckoutSessionEntry = {
+        checkoutId,
+        uid,
+        empresaId,
+        cnpj,
+        razaoSocial,
+        email,
+        ciclo,
+        valorCiclo: planoDef.valorCiclo,
+        renovacaoAutomatica,
+        metodoPagamento,
+        gateway: activeGateway,
+        modoSandbox,
+        gatewayPaymentId,
+        checkoutUrl,
+        statusPagamento: 'PENDENTE',
+        createdAtMs: Date.now()
+      };
+      checkoutVault.set(checkoutId, entry);
+
+      res.json({
+        sucesso: true,
+        checkoutId,
+        gateway: activeGateway,
+        modoSandbox,
+        valorCiclo: planoDef.valorCiclo,
+        ciclo,
+        checkoutUrl,
+        gatewayPaymentId,
+        pixCopiaECola
+      });
+    }
+  );
+
+  app.post(
+    '/api/assinatura/confirmar-sandbox',
+    verifyFirebaseCaller,
+    (req: AuthenticatedRequest, res: Response) => {
+      pruneExpiredCheckouts();
+      const uid = req.authUid;
+      if (!uid) {
+        res.status(401).json({ sucesso: false, erro: 'Usuário não autenticado.' });
+        return;
+      }
+      const body = req.body as { checkoutId?: unknown };
+      const checkoutId = typeof body.checkoutId === 'string' ? body.checkoutId.trim() : '';
+      const session = checkoutVault.get(checkoutId);
+      if (!session || session.uid !== uid) {
+        res.status(404).json({ sucesso: false, erro: 'Sessão de checkout não encontrada.' });
+        return;
+      }
+      if (!session.modoSandbox) {
+        res.status(403).json({
+          sucesso: false,
+          erro: 'Sessões reais de gateway só são ativadas após confirmação do pagamento pelo provedor.'
+        });
+        return;
+      }
+
+      const inicio = new Date().toISOString().slice(0, 10);
+      session.statusPagamento = 'APROVADO';
+      session.dataInicioAssinatura = inicio;
+      session.dataExpiracao = addMonthsIsoDate(inicio, ASSINATURA_CATALOG[session.ciclo].meses);
+
+      res.json({
+        sucesso: true,
+        statusPagamento: session.statusPagamento,
+        assinatura: buildAssinaturaActivationPayload(session)
+      });
+    }
+  );
+
+  app.get(
+    '/api/assinatura/status/:checkoutId',
+    verifyFirebaseCaller,
+    async (req: AuthenticatedRequest, res: Response) => {
+      pruneExpiredCheckouts();
+      const uid = req.authUid;
+      if (!uid) {
+        res.status(401).json({ sucesso: false, erro: 'Usuário não autenticado.' });
+        return;
+      }
+      const checkoutId = String(req.params.checkoutId || '').trim();
+      const session = checkoutVault.get(checkoutId);
+      if (!session || session.uid !== uid) {
+        res.status(404).json({ sucesso: false, erro: 'Checkout não encontrado.' });
+        return;
+      }
+
+      // Consulta ativa ao gateway caso o webhook ainda não tenha chegado
+      if (session.statusPagamento === 'PENDENTE' && !session.modoSandbox && session.gatewayPaymentId) {
+        try {
+          if (session.gateway === 'stripe' && process.env.STRIPE_SECRET_KEY) {
+            const resp = await fetch(
+              `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(session.gatewayPaymentId)}`,
+              { headers: { Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}` } }
+            );
+            const data = (await resp.json()) as { payment_status?: string };
+            if (data.payment_status === 'paid') {
+              const inicio = new Date().toISOString().slice(0, 10);
+              session.statusPagamento = 'APROVADO';
+              session.dataInicioAssinatura = inicio;
+              session.dataExpiracao = addMonthsIsoDate(inicio, ASSINATURA_CATALOG[session.ciclo].meses);
+            }
+          } else if (session.gateway === 'asaas' && process.env.ASAAS_API_KEY) {
+            const asaasBase =
+              process.env.ASAAS_ENV === 'production'
+                ? 'https://api.asaas.com/v3'
+                : 'https://api-sandbox.asaas.com/v3';
+            const resp = await fetch(
+              `${asaasBase}/payments/${encodeURIComponent(session.gatewayPaymentId)}`,
+              { headers: { access_token: process.env.ASAAS_API_KEY } }
+            );
+            const data = (await resp.json()) as { status?: string };
+            if (data.status === 'CONFIRMED' || data.status === 'RECEIVED') {
+              const inicio = new Date().toISOString().slice(0, 10);
+              session.statusPagamento = 'APROVADO';
+              session.dataInicioAssinatura = inicio;
+              session.dataExpiracao = addMonthsIsoDate(inicio, ASSINATURA_CATALOG[session.ciclo].meses);
+            }
+          } else if (session.gateway === 'mercadopago' && process.env.MERCADOPAGO_ACCESS_TOKEN) {
+            const resp = await fetch(
+              `https://api.mercadopago.com/v1/payments/search?external_reference=${encodeURIComponent(session.checkoutId)}`,
+              { headers: { Authorization: `Bearer ${process.env.MERCADOPAGO_ACCESS_TOKEN}` } }
+            );
+            const data = (await resp.json()) as {
+              results?: Array<{ id?: number | string; status?: string }>;
+            };
+            const paid = data.results?.find(r => r.status === 'approved');
+            if (paid) {
+              const inicio = new Date().toISOString().slice(0, 10);
+              session.statusPagamento = 'APROVADO';
+              session.dataInicioAssinatura = inicio;
+              session.dataExpiracao = addMonthsIsoDate(inicio, ASSINATURA_CATALOG[session.ciclo].meses);
+              if (paid.id) session.gatewayPaymentId = String(paid.id);
+            }
+          }
+        } catch {
+          // Mantém status atual em caso de indisponibilidade temporária do gateway
+        }
+      }
+
+      res.json({
+        sucesso: true,
+        statusPagamento: session.statusPagamento,
+        assinatura:
+          session.statusPagamento === 'APROVADO'
+            ? buildAssinaturaActivationPayload(session)
+            : null
+      });
+    }
+  );
 
   // 1. Registrar Certificado Digital A1 (.pfx/.p12) estritamente na memória do backend
   app.post(

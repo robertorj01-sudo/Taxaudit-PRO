@@ -36,6 +36,7 @@ import {
   StatusBancoInterno
 } from '../types/fiscal';
 import { InternalDbService } from '../services/internalDbService';
+import { avaliarAcessoAssinatura, formatarNomeCiclo } from '../services/assinaturaService';
 
 interface InternalDatabaseViewProps {
   documentos: DocumentoFiscal[];
@@ -687,14 +688,29 @@ export const InternalDatabaseView: React.FC<InternalDatabaseViewProps> = ({
                 <span className="text-slate-800">{certificado.validadeFim ? new Date(certificado.validadeFim).toLocaleDateString('pt-BR') : 'Indeterminada'}</span>
               </div>
               <div className="flex justify-between py-1 border-b border-slate-100">
-                <span className="text-slate-500 font-medium">Licença do Sistema:</span>
-                <span className="font-bold text-indigo-700">{licenca.tipo || 'VITALÍCIA PRO'}</span>
+                <span className="text-slate-500 font-medium">Plano da Assinatura:</span>
+                <span className="font-bold text-indigo-700">
+                  TaxAudit PRO &middot; {formatarNomeCiclo(avaliarAcessoAssinatura(empresa, licenca).ciclo)}
+                </span>
               </div>
               <div className="flex justify-between py-1">
-                <span className="text-slate-500 font-medium">Status da Licença:</span>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                  {licenca.ativa ? 'ATIVA E HOMOLOGADA' : 'INATIVA'}
-                </span>
+                <span className="text-slate-500 font-medium">Status & Validade:</span>
+                {(() => {
+                  const est = avaliarAcessoAssinatura(empresa, licenca);
+                  return (
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold font-mono ${
+                        est.statusEfetivo === 'ativo'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : est.statusEfetivo === 'cancelado'
+                          ? 'bg-amber-100 text-amber-800'
+                          : 'bg-rose-100 text-rose-800'
+                      }`}
+                    >
+                      {est.statusEfetivo.toUpperCase()} &middot; {est.dataExpiracao}
+                    </span>
+                  );
+                })()}
               </div>
             </div>
           </div>

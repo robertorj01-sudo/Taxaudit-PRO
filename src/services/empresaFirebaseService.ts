@@ -178,6 +178,85 @@ function buildMutableEmpresaPayload(empresa: Empresa, includeDeleteForEmpty: boo
     payload.anoTransicaoReforma = deleteField();
   }
 
+  if (empresa.plano === 'TAXAUDIT_PRO') {
+    payload.plano = 'TAXAUDIT_PRO';
+  } else if (includeDeleteForEmpty) {
+    payload.plano = deleteField();
+  }
+
+  if (
+    empresa.ciclo === 'mensal' ||
+    empresa.ciclo === 'semestral' ||
+    empresa.ciclo === 'anual' ||
+    empresa.ciclo === 'bienal'
+  ) {
+    payload.ciclo = empresa.ciclo;
+  } else if (includeDeleteForEmpty) {
+    payload.ciclo = deleteField();
+  }
+
+  if (
+    empresa.status === 'ativo' ||
+    empresa.status === 'vencido' ||
+    empresa.status === 'cancelado'
+  ) {
+    payload.status = empresa.status;
+  } else if (includeDeleteForEmpty) {
+    payload.status = deleteField();
+  }
+
+  if (
+    typeof empresa.dataInicioAssinatura === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(empresa.dataInicioAssinatura)
+  ) {
+    payload.dataInicioAssinatura = empresa.dataInicioAssinatura;
+  } else if (includeDeleteForEmpty) {
+    payload.dataInicioAssinatura = deleteField();
+  }
+
+  if (
+    typeof empresa.dataExpiracao === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(empresa.dataExpiracao)
+  ) {
+    payload.dataExpiracao = empresa.dataExpiracao;
+  } else if (includeDeleteForEmpty) {
+    payload.dataExpiracao = deleteField();
+  }
+
+  if (typeof empresa.renovacaoAutomatica === 'boolean') {
+    payload.renovacaoAutomatica = empresa.renovacaoAutomatica;
+  } else if (includeDeleteForEmpty) {
+    payload.renovacaoAutomatica = deleteField();
+  }
+
+  if (
+    empresa.gatewayPagamento === 'asaas' ||
+    empresa.gatewayPagamento === 'mercadopago' ||
+    empresa.gatewayPagamento === 'stripe' ||
+    empresa.gatewayPagamento === 'sandbox'
+  ) {
+    payload.gatewayPagamento = empresa.gatewayPagamento;
+  } else if (includeDeleteForEmpty) {
+    payload.gatewayPagamento = deleteField();
+  }
+
+  if (typeof empresa.ultimoPagamentoId === 'string' && empresa.ultimoPagamentoId.trim().length > 0) {
+    payload.ultimoPagamentoId = empresa.ultimoPagamentoId.trim().slice(0, 128);
+  } else if (includeDeleteForEmpty) {
+    payload.ultimoPagamentoId = deleteField();
+  }
+
+  if (
+    typeof empresa.valorCiclo === 'number' &&
+    Number.isFinite(empresa.valorCiclo) &&
+    empresa.valorCiclo >= 0 &&
+    empresa.valorCiclo <= 100000
+  ) {
+    payload.valorCiclo = Math.round(empresa.valorCiclo * 100) / 100;
+  } else if (includeDeleteForEmpty) {
+    payload.valorCiclo = deleteField();
+  }
+
   return payload;
 }
 
@@ -274,7 +353,16 @@ export async function listarEmpresasFirestore(uid: string): Promise<EmpresaFires
           typeof data.aproveitamentoCreditoInsumos === 'number' ? data.aproveitamentoCreditoInsumos : undefined,
         aliquotaIbsPadrao: typeof data.aliquotaIbsPadrao === 'number' ? data.aliquotaIbsPadrao : undefined,
         aliquotaCbsPadrao: typeof data.aliquotaCbsPadrao === 'number' ? data.aliquotaCbsPadrao : undefined,
-        anoTransicaoReforma: typeof data.anoTransicaoReforma === 'number' ? data.anoTransicaoReforma : undefined
+        anoTransicaoReforma: typeof data.anoTransicaoReforma === 'number' ? data.anoTransicaoReforma : undefined,
+        plano: data.plano === 'TAXAUDIT_PRO' ? 'TAXAUDIT_PRO' : undefined,
+        ciclo: data.ciclo,
+        status: data.status,
+        dataInicioAssinatura: typeof data.dataInicioAssinatura === 'string' ? data.dataInicioAssinatura : undefined,
+        dataExpiracao: typeof data.dataExpiracao === 'string' ? data.dataExpiracao : undefined,
+        renovacaoAutomatica: typeof data.renovacaoAutomatica === 'boolean' ? data.renovacaoAutomatica : undefined,
+        gatewayPagamento: data.gatewayPagamento,
+        ultimoPagamentoId: typeof data.ultimoPagamentoId === 'string' ? data.ultimoPagamentoId : undefined,
+        valorCiclo: typeof data.valorCiclo === 'number' ? data.valorCiclo : undefined
       } as EmpresaFirestoreRecord;
     });
   } catch (error) {
@@ -346,4 +434,33 @@ export async function excluirEmpresaFirestore(empresaId: string): Promise<void> 
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, docPath);
   }
+}
+
+export async function atualizarAssinaturaEmpresaFirestore(
+  empresa: Empresa,
+  dadosAssinatura: Pick<
+    Empresa,
+    | 'plano'
+    | 'ciclo'
+    | 'status'
+    | 'dataInicioAssinatura'
+    | 'dataExpiracao'
+    | 'renovacaoAutomatica'
+    | 'gatewayPagamento'
+    | 'ultimoPagamentoId'
+    | 'valorCiclo'
+  >
+): Promise<EmpresaFirestoreRecord> {
+  const atualizada: Empresa = {
+    ...empresa,
+    ...dadosAssinatura
+  };
+  const docId = gerarIdEmpresaValido(atualizada.id);
+  const uid = auth.currentUser?.uid;
+  if (!uid) {
+    throw new Error('Autentique-se com sua conta Google para sincronizar a assinatura no Firebase.');
+  }
+  const existente = await listarEmpresasFirestore(uid);
+  const jaExiste = existente.some(item => item.id === docId);
+  return salvarEmpresaFirestore({ ...atualizada, id: docId }, jaExiste);
 }

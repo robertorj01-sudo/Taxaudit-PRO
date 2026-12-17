@@ -145,6 +145,51 @@
           "type": "number",
           "description": "Ano-base de transição da Reforma Tributária (2026 a 2033)."
         },
+        "plano": {
+          "type": "string",
+          "description": "Plano comercial ativo da empresa.",
+          "enum": ["TAXAUDIT_PRO"]
+        },
+        "ciclo": {
+          "type": "string",
+          "description": "Ciclo de cobrança da assinatura.",
+          "enum": ["mensal", "semestral", "anual", "bienal"]
+        },
+        "status": {
+          "type": "string",
+          "description": "Status de acesso da assinatura.",
+          "enum": ["ativo", "vencido", "cancelado"]
+        },
+        "dataInicioAssinatura": {
+          "type": "string",
+          "description": "Data de início do ciclo atual (YYYY-MM-DD).",
+          "maxLength": 20,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "dataExpiracao": {
+          "type": "string",
+          "description": "Data de expiração ou próxima renovação (YYYY-MM-DD).",
+          "maxLength": 20,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "renovacaoAutomatica": {
+          "type": "boolean",
+          "description": "Indica se a assinatura possui renovação recorrente automática."
+        },
+        "gatewayPagamento": {
+          "type": "string",
+          "description": "Provedor de pagamento utilizado na última cobrança.",
+          "enum": ["asaas", "mercadopago", "stripe", "sandbox"]
+        },
+        "ultimoPagamentoId": {
+          "type": "string",
+          "description": "Identificador da transação/assinatura no gateway de pagamento.",
+          "maxLength": 128
+        },
+        "valorCiclo": {
+          "type": "number",
+          "description": "Valor cobrado no ciclo atual em reais (BRL)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

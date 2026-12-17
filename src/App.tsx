@@ -39,11 +39,13 @@ import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import { auth, loginWithGoogle, logoutFirebase } from './firebase';
 import {
   EmpresaFirestoreRecord,
+  atualizarAssinaturaEmpresaFirestore,
   excluirEmpresaFirestore,
   gerarIdEmpresaValido,
   listarEmpresasFirestore,
   salvarEmpresaFirestore
 } from './services/empresaFirebaseService';
+import { avaliarAcessoAssinatura, formatarNomeCiclo } from './services/assinaturaService';
 import { DanfeModal } from './components/DanfeModal';
 import { PWAInstallModal } from './components/PWAInstallModal';
 import {
@@ -60,7 +62,8 @@ import {
   BookOpen,
   Sparkles,
   Award,
-  Database
+  Database,
+  Lock
 } from 'lucide-react';
 
 export default function App() {
@@ -352,6 +355,43 @@ export default function App() {
     setEmpresasNuvem(prev => prev.filter(item => item.id !== empresaId));
   };
 
+  const handleAtualizarEmpresaAssinatura = async (
+    dadosAssinatura: Pick<
+      Empresa,
+      | 'plano'
+      | 'ciclo'
+      | 'status'
+      | 'dataInicioAssinatura'
+      | 'dataExpiracao'
+      | 'renovacaoAutomatica'
+      | 'gatewayPagamento'
+      | 'ultimoPagamentoId'
+      | 'valorCiclo'
+    >
+  ) => {
+    const empresaAtualizada: Empresa = {
+      ...empresa,
+      ...dadosAssinatura
+    };
+    setEmpresa(empresaAtualizada);
+    StorageService.salvarEmpresa(empresaAtualizada);
+
+    if (firebaseUser?.uid) {
+      const registro = await atualizarAssinaturaEmpresaFirestore(empresaAtualizada, dadosAssinatura);
+      setEmpresasNuvem(prev => {
+        const idx = prev.findIndex(item => item.id === registro.id);
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = registro;
+          return next;
+        }
+        return [registro, ...prev];
+      });
+      setEmpresa(registro);
+      StorageService.salvarEmpresa(registro);
+    }
+  };
+
   const handleRecarregarEmpresasNuvem = async () => {
     if (!firebaseUser?.uid) return;
     setCarregandoEmpresasNuvem(true);
@@ -415,6 +455,23 @@ export default function App() {
 
   const divergenciasCount = documentos.filter(d => d.status === 'COM_DIVERGENCIAS').length;
   const pendentesCount = documentos.filter(d => d.status === 'PENDENTE_ANALISE' || d.status === 'COM_DIVERGENCIAS').length;
+  const estadoAssinatura = avaliarAcessoAssinatura(empresa, licenca);
+  const MODULOS_PRO_BLOQUEAVEIS: ActiveTab[] = [
+    'auditoria',
+    'conciliacao',
+    'manifesto',
+    'regras',
+    'ncm',
+    'cfop',
+    'escrituracao',
+    'protheus',
+    'reforma',
+    'certificado',
+    'trilha',
+    'banco-dados'
+  ];
+  const moduloAtualBloqueado =
+    !estadoAssinatura.acessoProLiberado && MODULOS_PRO_BLOQUEAVEIS.includes(activeTab);
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-slate-100 font-sans text-slate-800 antialiased">
@@ -428,6 +485,12 @@ export default function App() {
         onOpenPWAInstall={() => setShowPwaModal(true)}
         onSalvar={handleSalvarManual}
         totalDocumentos={documentos.length}
+        assinaturaLabel={
+          estadoAssinatura.acessoProLiberado
+            ? formatarNomeCiclo(estadoAssinatura.ciclo).split(' ')[0]
+            : 'Vencida'
+        }
+        assinaturaAtiva={estadoAssinatura.acessoProLiberado}
       />
 
       {/* Área Principal de Conteúdo */}
@@ -457,7 +520,7 @@ export default function App() {
               {activeTab === 'empresa' && 'CADASTRO DA EMPRESA & IDENTIDADE VISUAL'}
               {activeTab === 'certificado' && 'CERTIFICADO DIGITAL ICP-BRASIL (A1/A3)'}
               {activeTab === 'usuarios' && 'GESTÃO DE USUÁRIOS & PERMISSÕES'}
-              {activeTab === 'licenca' && 'LICENCIAMENTO & ACESSO PREMIUM VITALÍCIO'}
+              {activeTab === 'licenca' && 'ASSINATURA TAXAUDIT PRO · PLANOS & COBRANÇA'}
               {activeTab === 'manual' && 'MANUAL DO USUÁRIO & GUIA DE RECURSOS'}
               {activeTab === 'hospedagem' && 'GUIA DE HOSPEDAGEM WEB (HOSTINGER / CLOUD)'}
               {activeTab === 'arquitetura' && 'ESPECIFICAÇÃO TÉCNICA DO SISTEMA'}
@@ -481,19 +544,31 @@ export default function App() {
               <span className="hidden sm:inline">Banco Interno</span>
             </button>
 
-            {/* BADGE DA LICENÇA VITALÍCIA COM ACESSO RÁPIDO */}
+            {/* BADGE DA ASSINATURA PRO POR CICLO */}
             <button
-              id="btn-licenca-vitalicia-topo"
+              id="btn-assinatura-pro-topo"
               onClick={() => setActiveTab('licenca')}
               className={`px-2.5 py-1.5 font-bold rounded-lg border flex items-center gap-1.5 transition ${
-                activeTab === 'licenca'
-                  ? 'bg-amber-500 text-slate-950 border-amber-600 shadow-xs'
-                  : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
+                !estadoAssinatura.acessoProLiberado
+                  ? 'bg-rose-600 text-white border-rose-700 shadow-xs'
+                  : activeTab === 'licenca'
+                  ? 'bg-emerald-700 text-white border-emerald-800 shadow-xs'
+                  : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border-emerald-300'
               }`}
-              title="Acesso Premium Vitalício Ativado - Clique para gerenciar"
+              title={`TaxAudit PRO (${formatarNomeCiclo(estadoAssinatura.ciclo)}) · Validade: ${estadoAssinatura.dataExpiracao}`}
             >
-              <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-              <span className="hidden sm:inline">Vitalício Ativo</span>
+              <Sparkles
+                className={`w-3.5 h-3.5 ${
+                  !estadoAssinatura.acessoProLiberado || activeTab === 'licenca'
+                    ? 'text-white'
+                    : 'text-emerald-600'
+                }`}
+              />
+              <span className="hidden sm:inline">
+                {estadoAssinatura.acessoProLiberado
+                  ? `PRO · ${formatarNomeCiclo(estadoAssinatura.ciclo).split(' ')[0]}`
+                  : 'Assinatura Vencida'}
+              </span>
             </button>
 
             {/* BOTÃO DO MANUAL DO USUÁRIO */}
@@ -604,6 +679,38 @@ export default function App() {
         {/* Scrollable Content View */}
         <main className="flex-1 overflow-y-auto p-6">
           <div className="max-w-7xl mx-auto">
+            {moduloAtualBloqueado ? (
+              <div className="bg-white rounded-2xl border border-rose-300 shadow-sm p-8 text-center max-w-2xl mx-auto my-8 space-y-4">
+                <div className="w-12 h-12 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center mx-auto">
+                  <Lock className="w-6 h-6" />
+                </div>
+                <h2 className="text-xl font-extrabold text-slate-900">
+                  Módulo PRO Bloqueado — Assinatura Vencida
+                </h2>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  O ciclo <strong className="text-slate-900">{formatarNomeCiclo(estadoAssinatura.ciclo)}</strong> da empresa{' '}
+                  <strong className="text-slate-900">{empresa.nomeFantasia || empresa.razaoSocial}</strong> venceu em{' '}
+                  <span className="font-mono font-bold text-rose-700">{estadoAssinatura.dataExpiracao}</span>. Renove em um dos 4 ciclos (Mensal, Semestral, Anual ou Bienal) para reativar imediatamente auditoria, conciliação, Reforma IBS/CBS, SPED e cofre ICP-Brasil.
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('licenca')}
+                    className="px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold transition"
+                  >
+                    Renovar TaxAudit PRO Agora
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('dashboard')}
+                    className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition"
+                  >
+                    Voltar ao Painel Inicial
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
             {activeTab === 'dashboard' && (
               <DashboardView
                 documentos={documentos}
@@ -791,6 +898,9 @@ export default function App() {
                 setLicenca={setLicenca}
                 onSalvar={lic => StorageService.salvarLicenca(lic)}
                 onNavigate={setActiveTab}
+                firebaseUser={firebaseUser}
+                onLoginGoogle={handleLoginGoogle}
+                onAtualizarEmpresaAssinatura={handleAtualizarEmpresaAssinatura}
               />
             )}
 
@@ -804,6 +914,8 @@ export default function App() {
             {activeTab === 'hospedagem' && <CloudHostingGuideView />}
 
             {activeTab === 'arquitetura' && <ArchitectureDocsView />}
+              </>
+            )}
           </div>
         </main>
       </div>

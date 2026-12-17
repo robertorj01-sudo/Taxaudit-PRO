@@ -543,31 +543,31 @@ export const UserManualView: React.FC<UserManualViewProps> = ({
     },
     {
       id: 'licenca_manual',
-      titulo: '14. Licenciamento Comercial & Acesso Vitalício',
-      subtitulo: 'Regras da licença perpétua, termo de garantia comercial e chave de hardware',
-      categoria: 'Licenciamento & Compra',
+      titulo: '14. Assinatura TaxAudit PRO (Mensal, Semestral, Anual e Bienal)',
+      subtitulo: 'Ciclos de contratação, renovação, cancelamento sem multa e integração com gateway',
+      categoria: 'Assinatura & Planos',
       icone: Sparkles,
       telaAlvo: 'licenca',
-      destaque: 'Pagamento Único Sem Mensalidades',
+      destaque: '4 Ciclos com Desconto Progressivo',
       perfis: ['TODOS', 'TI', 'CONTADOR'],
       conteudo: {
-        objetivo: 'Apresentar as garantias jurídicas, regras de uso perpétuo e ferramentas comerciais para compradores e proprietários do software.',
+        objetivo: 'Explicar os 4 ciclos de assinatura do TaxAudit PRO, as regras de renovação e reembolso em 7 dias, e a sincronização automática da validade no Firebase.',
         passos: [
           {
-            titulo: 'Chave de Licença Vitalícia Ativa',
-            descricao: 'A sua empresa recebe uma Chave Comercial criptografada (ex: PRO-LIFETIME-BR-2026-XXXX) vinculada ao CNPJ do comprador que garante acesso perpétuo.',
-            dica: 'Não há cobrança de taxas recorrentes, mensalidades ou limites na quantidade de notas processadas.'
+            titulo: 'Escolha do Ciclo e Economia Progressiva',
+            descricao: 'Compare os ciclos Mensal (R$ 149/mês), Semestral (R$ 129/mês), Anual (R$ 114/mês — Mais vantajoso) e Bienal 24 meses (R$ 99/mês), visualizando sempre o equivalente mensal, o total cobrado e a economia em reais.',
+            dica: 'Todos os ciclos liberam o conjunto completo de módulos fiscais, incluindo Reforma Tributária (IBS/CBS) e conciliação em 2 camadas.'
           },
           {
-            titulo: 'Impressão do Certificado e Termo de Licença',
-            descricao: 'Clique no botão "Certificado de Licença" para imprimir ou gerar em PDF o documento oficial com garantia jurídica de propriedade da licença.'
+            titulo: 'Checkout & Ativação Automática via Gateway',
+            descricao: 'Ao concluir o pagamento via Asaas, Mercado Pago ou Stripe, o sistema grava plano, ciclo, status e dataExpiracao no documento da empresa no Firebase Firestore.'
           },
           {
-            titulo: 'Transferência de Licença para Outra Filial',
-            descricao: 'Na seção de atualização de licença, você pode inserir uma nova chave adquirida caso queira expandir o uso para outra unidade ou holding.'
+            titulo: 'Renovação, Cancelamento e Bloqueio Automático',
+            descricao: 'O cancelamento interrompe cobranças futuras e mantém o acesso PRO até a dataExpiracao. Após o vencimento, os módulos operacionais ficam protegidos até a renovação.'
           }
         ],
-        atalhoTexto: 'Ver Licença Vitalícia'
+        atalhoTexto: 'Gerenciar Assinatura PRO'
       }
     },
     {
@@ -1100,8 +1100,8 @@ export const UserManualView: React.FC<UserManualViewProps> = ({
       {/* Rodapé Informativo */}
       <div className="bg-slate-900 rounded-xl p-5 text-white flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
         <div>
-          <div className="font-bold text-slate-200">TaxAudit Pro &bull; Plataforma Comercial Licenciada</div>
-          <div className="text-slate-400 text-[11px]">Sistema de Gestão & Auditoria Fiscal Inteligente &bull; Licença Vitalícia</div>
+          <div className="font-bold text-slate-200">TaxAudit Pro &bull; Plataforma de Auditoria & Compliance Fiscal</div>
+          <div className="text-slate-400 text-[11px]">Assinatura Corporativa por Ciclo &bull; Mensal, Semestral, Anual e Bienal</div>
         </div>
         <div className="flex items-center gap-2">
           <button

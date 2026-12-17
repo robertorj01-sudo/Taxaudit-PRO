@@ -119,5 +119,14 @@ export const DIRTY_DOZEN_PAYLOADS: SecurityTestCase[] = [
     path: '/lotes_conciliacao/LOTE_OWNED_BY_A/itens/ITEM_01',
     auth: { uid: 'user_b', email_verified: true },
     expected: 'PERMISSION_DENIED'
+  },
+  {
+    id: 13,
+    name: 'Subscription Enum & Expiration Format Poisoning on Empresa',
+    operation: 'update',
+    path: '/empresas/EMP_TEST_03',
+    auth: { uid: 'user_a', email_verified: true },
+    payload: { ciclo: 'vitalicio_gratuito', status: 'ilimitado', dataExpiracao: '9999' },
+    expected: 'PERMISSION_DENIED'
   }
 ];
