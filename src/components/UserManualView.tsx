@@ -548,11 +548,15 @@ export const UserManualView: React.FC<UserManualViewProps> = ({
       categoria: 'Assinatura & Planos',
       icone: Sparkles,
       telaAlvo: 'licenca',
-      destaque: '4 Ciclos com Desconto Progressivo',
+      destaque: '7 Dias Grátis + 4 Ciclos PRO',
       perfis: ['TODOS', 'TI', 'CONTADOR'],
       conteudo: {
-        objetivo: 'Explicar os 4 ciclos de assinatura do TaxAudit PRO, as regras de renovação e reembolso em 7 dias, e a sincronização automática da validade no Firebase.',
+        objetivo: 'Explicar o período de teste gratuito de 7 dias (sem cartão e sem cobrança automática), os 4 ciclos pagos do TaxAudit PRO e a sincronização automática no Firebase.',
         passos: [
+          {
+            titulo: 'Período de Teste Gratuito de 7 Dias',
+            descricao: 'Novos usuários experimentam o TaxAudit PRO por 7 dias sem informar cartão de crédito e sem cobrança automática ao final do prazo. Após os 7 dias, os módulos avançados ficam bloqueados até a escolha de um plano pago.'
+          },
           {
             titulo: 'Escolha do Ciclo e Economia Progressiva',
             descricao: 'Compare os ciclos Mensal (R$ 149/mês), Semestral (R$ 129/mês), Anual (R$ 114/mês — Mais vantajoso) e Bienal 24 meses (R$ 99/mês), visualizando sempre o equivalente mensal, o total cobrado e a economia em reais.',

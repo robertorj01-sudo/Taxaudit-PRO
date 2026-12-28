@@ -147,8 +147,8 @@
         },
         "plano": {
           "type": "string",
-          "description": "Plano comercial ativo da empresa.",
-          "enum": ["TAXAUDIT_PRO"]
+          "description": "Plano comercial ativo ou período de avaliação da empresa.",
+          "enum": ["TAXAUDIT_PRO", "TRIAL"]
         },
         "ciclo": {
           "type": "string",
@@ -158,7 +158,7 @@
         "status": {
           "type": "string",
           "description": "Status de acesso da assinatura.",
-          "enum": ["ativo", "vencido", "cancelado"]
+          "enum": ["trial", "ativo", "vencido", "cancelado"]
         },
         "dataInicioAssinatura": {
           "type": "string",
@@ -189,6 +189,10 @@
         "valorCiclo": {
           "type": "number",
           "description": "Valor cobrado no ciclo atual em reais (BRL)."
+        },
+        "trialUsado": {
+          "type": "boolean",
+          "description": "Indica se o período de teste gratuito de 7 dias já foi utilizado por esta empresa."
         },
         "createdAt": {
           "type": "string",

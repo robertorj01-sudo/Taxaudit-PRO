@@ -34,7 +34,7 @@ export interface Empresa {
   aliquotaIbsPadrao?: number;
   aliquotaCbsPadrao?: number;
   anoTransicaoReforma?: number;
-  plano?: 'TAXAUDIT_PRO';
+  plano?: TipoPlanoLicenca;
   ciclo?: CicloAssinatura;
   status?: StatusAssinatura;
   dataInicioAssinatura?: string;
@@ -43,6 +43,7 @@ export interface Empresa {
   gatewayPagamento?: GatewayPagamento;
   ultimoPagamentoId?: string;
   valorCiclo?: number;
+  trialUsado?: boolean;
 }
 
 export type PerfilUsuarioApp =
@@ -90,7 +91,7 @@ export interface CertificadoDigitalInfo {
 
 export type TipoPlanoLicenca = 'TAXAUDIT_PRO' | 'TRIAL';
 export type CicloAssinatura = 'mensal' | 'semestral' | 'anual' | 'bienal';
-export type StatusAssinatura = 'ativo' | 'vencido' | 'cancelado';
+export type StatusAssinatura = 'trial' | 'ativo' | 'vencido' | 'cancelado';
 export type GatewayPagamento = 'asaas' | 'mercadopago' | 'stripe' | 'sandbox';
 export type MetodoPagamento = 'PIX' | 'CARTAO' | 'BOLETO';
 
@@ -107,7 +108,7 @@ export interface LicencaComercial {
   dataExpiracao: string;
   validade: string;
   renovacaoAutomatica: boolean;
-  statusPagamento: 'ATIVO' | 'PENDENTE' | 'VENCIDO' | 'CANCELADO';
+  statusPagamento: 'TRIAL' | 'ATIVO' | 'PENDENTE' | 'VENCIDO' | 'CANCELADO';
   valorPago?: number;
   valorMensalEquivalente?: number;
   formaPagamento?: string;
@@ -116,6 +117,7 @@ export interface LicencaComercial {
   modulosHabilitados: string[];
   limiteNotasFiscais: string;
   suporteTecnico: string;
+  trialUsado?: boolean;
 }
 
 export interface Estabelecimento {

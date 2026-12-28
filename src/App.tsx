@@ -63,7 +63,8 @@ import {
   Sparkles,
   Award,
   Database,
-  Lock
+  Lock,
+  Clock
 } from 'lucide-react';
 
 export default function App() {
@@ -367,6 +368,7 @@ export default function App() {
       | 'gatewayPagamento'
       | 'ultimoPagamentoId'
       | 'valorCiclo'
+      | 'trialUsado'
     >
   ) => {
     const empresaAtualizada: Empresa = {
@@ -486,8 +488,12 @@ export default function App() {
         onSalvar={handleSalvarManual}
         totalDocumentos={documentos.length}
         assinaturaLabel={
-          estadoAssinatura.acessoProLiberado
+          estadoAssinatura.emTrial
+            ? `Teste ${estadoAssinatura.diasRestantes}d`
+            : estadoAssinatura.acessoProLiberado
             ? formatarNomeCiclo(estadoAssinatura.ciclo).split(' ')[0]
+            : estadoAssinatura.trialExpirado
+            ? 'Expirado'
             : 'Vencida'
         }
         assinaturaAtiva={estadoAssinatura.acessoProLiberado}
@@ -544,29 +550,55 @@ export default function App() {
               <span className="hidden sm:inline">Banco Interno</span>
             </button>
 
-            {/* BADGE DA ASSINATURA PRO POR CICLO */}
+            {/* BADGE DO TESTE GRATUITO OU ASSINATURA PRO POR CICLO */}
             <button
               id="btn-assinatura-pro-topo"
               onClick={() => setActiveTab('licenca')}
               className={`px-2.5 py-1.5 font-bold rounded-lg border flex items-center gap-1.5 transition ${
                 !estadoAssinatura.acessoProLiberado
                   ? 'bg-rose-600 text-white border-rose-700 shadow-xs'
+                  : estadoAssinatura.emTrial
+                  ? activeTab === 'licenca'
+                    ? 'bg-sky-700 text-white border-sky-800 shadow-xs'
+                    : estadoAssinatura.expiraEmBreve
+                    ? 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
+                    : 'bg-sky-50 hover:bg-sky-100 text-sky-900 border-sky-300'
                   : activeTab === 'licenca'
                   ? 'bg-emerald-700 text-white border-emerald-800 shadow-xs'
                   : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border-emerald-300'
               }`}
-              title={`TaxAudit PRO (${formatarNomeCiclo(estadoAssinatura.ciclo)}) · Validade: ${estadoAssinatura.dataExpiracao}`}
+              title={
+                estadoAssinatura.emTrial
+                  ? `Teste gratuito de ${estadoAssinatura.diasTotaisTrial} dias · Válido até ${estadoAssinatura.dataExpiracao}`
+                  : `TaxAudit PRO (${formatarNomeCiclo(estadoAssinatura.ciclo)}) · Validade: ${estadoAssinatura.dataExpiracao}`
+              }
             >
-              <Sparkles
-                className={`w-3.5 h-3.5 ${
-                  !estadoAssinatura.acessoProLiberado || activeTab === 'licenca'
-                    ? 'text-white'
-                    : 'text-emerald-600'
-                }`}
-              />
+              {estadoAssinatura.emTrial ? (
+                <Clock
+                  className={`w-3.5 h-3.5 ${
+                    activeTab === 'licenca'
+                      ? 'text-white'
+                      : estadoAssinatura.expiraEmBreve
+                      ? 'text-amber-600'
+                      : 'text-sky-600'
+                  }`}
+                />
+              ) : (
+                <Sparkles
+                  className={`w-3.5 h-3.5 ${
+                    !estadoAssinatura.acessoProLiberado || activeTab === 'licenca'
+                      ? 'text-white'
+                      : 'text-emerald-600'
+                  }`}
+                />
+              )}
               <span className="hidden sm:inline">
-                {estadoAssinatura.acessoProLiberado
+                {estadoAssinatura.emTrial
+                  ? `Teste · ${estadoAssinatura.diasRestantes} ${estadoAssinatura.diasRestantes === 1 ? 'dia' : 'dias'}`
+                  : estadoAssinatura.acessoProLiberado
                   ? `PRO · ${formatarNomeCiclo(estadoAssinatura.ciclo).split(' ')[0]}`
+                  : estadoAssinatura.trialExpirado
+                  ? 'Teste Encerrado'
                   : 'Assinatura Vencida'}
               </span>
             </button>
@@ -679,18 +711,62 @@ export default function App() {
         {/* Scrollable Content View */}
         <main className="flex-1 overflow-y-auto p-6">
           <div className="max-w-7xl mx-auto">
+            {estadoAssinatura.emTrial && activeTab !== 'licenca' && (
+              <div
+                className={`mb-5 rounded-xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${
+                  estadoAssinatura.expiraEmBreve
+                    ? 'bg-amber-50 border-amber-300 text-amber-950'
+                    : 'bg-sky-50 border-sky-200 text-sky-950'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <Clock
+                    className={`w-4 h-4 shrink-0 ${
+                      estadoAssinatura.expiraEmBreve ? 'text-amber-600' : 'text-sky-600'
+                    }`}
+                  />
+                  <span>
+                    <strong>
+                      Teste gratuito: restam {estadoAssinatura.diasRestantes}{' '}
+                      {estadoAssinatura.diasRestantes === 1 ? 'dia' : 'dias'} de {estadoAssinatura.diasTotaisTrial}
+                    </strong>{' '}
+                    (válido até <span className="font-mono font-semibold">{estadoAssinatura.dataExpiracao}</span>) — sem cartão e sem cobrança automática.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('licenca')}
+                  className="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold shrink-0 transition"
+                >
+                  Ver Planos &amp; Assinar
+                </button>
+              </div>
+            )}
+
             {moduloAtualBloqueado ? (
               <div className="bg-white rounded-2xl border border-rose-300 shadow-sm p-8 text-center max-w-2xl mx-auto my-8 space-y-4">
                 <div className="w-12 h-12 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center mx-auto">
                   <Lock className="w-6 h-6" />
                 </div>
                 <h2 className="text-xl font-extrabold text-slate-900">
-                  Módulo PRO Bloqueado — Assinatura Vencida
+                  {estadoAssinatura.trialExpirado
+                    ? `Período de Teste de ${estadoAssinatura.diasTotaisTrial} Dias Encerrado`
+                    : 'Módulo PRO Bloqueado — Assinatura Vencida'}
                 </h2>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  O ciclo <strong className="text-slate-900">{formatarNomeCiclo(estadoAssinatura.ciclo)}</strong> da empresa{' '}
-                  <strong className="text-slate-900">{empresa.nomeFantasia || empresa.razaoSocial}</strong> venceu em{' '}
-                  <span className="font-mono font-bold text-rose-700">{estadoAssinatura.dataExpiracao}</span>. Renove em um dos 4 ciclos (Mensal, Semestral, Anual ou Bienal) para reativar imediatamente auditoria, conciliação, Reforma IBS/CBS, SPED e cofre ICP-Brasil.
+                  {estadoAssinatura.trialExpirado ? (
+                    <>
+                      A avaliação gratuita da empresa{' '}
+                      <strong className="text-slate-900">{empresa.nomeFantasia || empresa.razaoSocial}</strong> encerrou em{' '}
+                      <span className="font-mono font-bold text-rose-700">{estadoAssinatura.dataExpiracao}</span>. Seus dados continuam salvos — escolha um dos 4 ciclos (Mensal, Semestral, Anual ou Bienal) para continuar usando auditoria, conciliação, Reforma IBS/CBS, SPED e cofre ICP-Brasil.
+                    </>
+                  ) : (
+                    <>
+                      O ciclo <strong className="text-slate-900">{formatarNomeCiclo(estadoAssinatura.ciclo)}</strong> da empresa{' '}
+                      <strong className="text-slate-900">{empresa.nomeFantasia || empresa.razaoSocial}</strong> venceu em{' '}
+                      <span className="font-mono font-bold text-rose-700">{estadoAssinatura.dataExpiracao}</span>. Renove em um dos 4 ciclos (Mensal, Semestral, Anual ou Bienal) para reativar imediatamente auditoria, conciliação, Reforma IBS/CBS, SPED e cofre ICP-Brasil.
+                    </>
+                  )}
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
                   <button
@@ -698,7 +774,7 @@ export default function App() {
                     onClick={() => setActiveTab('licenca')}
                     className="px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold transition"
                   >
-                    Renovar TaxAudit PRO Agora
+                    {estadoAssinatura.trialExpirado ? 'Escolher Plano PRO Agora' : 'Renovar TaxAudit PRO Agora'}
                   </button>
                   <button
                     type="button"

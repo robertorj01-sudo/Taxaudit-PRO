@@ -689,9 +689,18 @@ export const InternalDatabaseView: React.FC<InternalDatabaseViewProps> = ({
               </div>
               <div className="flex justify-between py-1 border-b border-slate-100">
                 <span className="text-slate-500 font-medium">Plano da Assinatura:</span>
-                <span className="font-bold text-indigo-700">
-                  TaxAudit PRO &middot; {formatarNomeCiclo(avaliarAcessoAssinatura(empresa, licenca).ciclo)}
-                </span>
+                {(() => {
+                  const est = avaliarAcessoAssinatura(empresa, licenca);
+                  return (
+                    <span className="font-bold text-indigo-700">
+                      {est.emTrial
+                        ? `Teste Gratuito (${est.diasTotaisTrial} dias)`
+                        : est.trialExpirado
+                        ? 'Teste Gratuito Encerrado'
+                        : `TaxAudit PRO · ${formatarNomeCiclo(est.ciclo)}`}
+                    </span>
+                  );
+                })()}
               </div>
               <div className="flex justify-between py-1">
                 <span className="text-slate-500 font-medium">Status & Validade:</span>
@@ -700,7 +709,9 @@ export const InternalDatabaseView: React.FC<InternalDatabaseViewProps> = ({
                   return (
                     <span
                       className={`px-2 py-0.5 rounded text-[10px] font-bold font-mono ${
-                        est.statusEfetivo === 'ativo'
+                        est.emTrial
+                          ? 'bg-sky-100 text-sky-800'
+                          : est.statusEfetivo === 'ativo'
                           ? 'bg-emerald-100 text-emerald-800'
                           : est.statusEfetivo === 'cancelado'
                           ? 'bg-amber-100 text-amber-800'

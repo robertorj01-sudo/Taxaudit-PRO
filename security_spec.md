@@ -8,7 +8,7 @@
 3. **Verified Email Mandate**: Only authenticated users with `request.auth.token.email_verified == true` may read, list, create, update, or delete records.
 4. **Certificate Boundary**: `.pfx` / `.p12` binary files and passphrases are NEVER stored in Firestore or browser storage; they remain strictly in backend server memory (`server.ts`).
 5. **Temporal & Schema Integrity**: `createdAt == request.time` (immutable) and `updatedAt == request.time`; bounded arrays (`divergencias.size() <= 15`) and strict `hasOnly()` key enforcement on create and update.
-6. **Subscription Integrity**: Optional subscription attributes on `/empresas/{empresaId}` (`plano`, `ciclo`, `status`, `dataInicioAssinatura`, `dataExpiracao`, `renovacaoAutomatica`, `gatewayPagamento`, `ultimoPagamentoId`, `valorCiclo`) are strictly constrained to allowlisted enums, `YYYY-MM-DD` date formats, and bounded numbers.
+6. **Subscription & Trial Integrity**: Optional subscription attributes on `/empresas/{empresaId}` (`plano`, `ciclo`, `status`, `dataInicioAssinatura`, `dataExpiracao`, `renovacaoAutomatica`, `gatewayPagamento`, `ultimoPagamentoId`, `valorCiclo`, `trialUsado`) are strictly constrained to allowlisted enums (`plano` in `TAXAUDIT_PRO | TRIAL`, `status` in `trial | ativo | vencido | cancelado`), `YYYY-MM-DD` date formats, and bounded numbers. Once `trialUsado` is `true`, updates cannot reset it to `false`.
 
 ## 2. The "Dirty Dozen" Payloads (Expected: PERMISSION_DENIED)
 1. **Unauthenticated Create**: Create `/empresas/emp_001` or `/lotes_conciliacao/lote_001` with `request.auth == null`.
@@ -23,3 +23,5 @@
 10. **Immutable Field Tampering**: Update `ownerId`, `empresaId`, `cnpj`, `competencia`, or `createdAt` on an existing `/lotes_conciliacao/lote_001`.
 11. **Cross-Tenant List Query**: User B (`uid_b`) attempts `list` on `/lotes_conciliacao` or `/lotes_conciliacao/lote_a/itens` owned by User A.
 12. **Cross-Tenant Delete**: User B (`uid_b`) attempts to `delete` `/lotes_conciliacao/lote_a/itens/item_1` owned by User A.
+13. **Subscription Poisoning**: User A attempts to set invalid `ciclo`, `status`, or malformed `dataExpiracao` on `/empresas/emp_001`.
+14. **Trial Reset Tampering**: User A attempts to update `trialUsado` from `true` back to `false` on `/empresas/emp_001`.

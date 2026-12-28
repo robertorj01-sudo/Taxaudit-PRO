@@ -128,5 +128,14 @@ export const DIRTY_DOZEN_PAYLOADS: SecurityTestCase[] = [
     auth: { uid: 'user_a', email_verified: true },
     payload: { ciclo: 'vitalicio_gratuito', status: 'ilimitado', dataExpiracao: '9999' },
     expected: 'PERMISSION_DENIED'
+  },
+  {
+    id: 14,
+    name: 'Trial Reset Tampering (trialUsado true -> false)',
+    operation: 'update',
+    path: '/empresas/EMP_TEST_03',
+    auth: { uid: 'user_a', email_verified: true },
+    payload: { trialUsado: false, status: 'trial' },
+    expected: 'PERMISSION_DENIED'
   }
 ];

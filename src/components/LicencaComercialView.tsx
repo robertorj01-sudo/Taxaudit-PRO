@@ -9,9 +9,11 @@ import {
 } from '../types/fiscal';
 import {
   COMPARATIVO_RECURSOS_PRO,
+  DIAS_TESTE_GRATUITO,
   PLANOS_TAXAUDIT_PRO,
   avaliarAcessoAssinatura,
   calcularDataExpiracao,
+  calcularDataExpiracaoTrial,
   formatarNomeCiclo,
   obterPlanoPorCiclo
 } from '../services/assinaturaService';
@@ -76,6 +78,7 @@ interface LicencaComercialViewProps {
       | 'gatewayPagamento'
       | 'ultimoPagamentoId'
       | 'valorCiclo'
+      | 'trialUsado'
     >
   ) => Promise<void>;
 }
@@ -163,52 +166,68 @@ export const LicencaComercialView: React.FC<LicencaComercialViewProps> = ({
   };
 
   const aplicarAssinaturaConfirmada = async (payload: {
-    plano: 'TAXAUDIT_PRO';
+    plano: 'TAXAUDIT_PRO' | 'TRIAL';
     ciclo: CicloAssinatura;
-    status: 'ativo' | 'vencido' | 'cancelado';
+    status: 'trial' | 'ativo' | 'vencido' | 'cancelado';
     dataInicioAssinatura: string;
     dataExpiracao: string;
     renovacaoAutomatica: boolean;
     gatewayPagamento: GatewayPagamento;
     ultimoPagamentoId: string;
     valorCiclo: number;
+    trialUsado?: boolean;
   }) => {
     const planoInfo = obterPlanoPorCiclo(payload.ciclo);
+    const emTrial = payload.plano === 'TRIAL' && payload.status === 'trial';
+    const payloadFinal = {
+      ...payload,
+      trialUsado: payload.trialUsado ?? (emTrial || estado.trialUsado)
+    };
     const novaLicenca: LicencaComercial = {
       ...licenca,
-      ativa: payload.status !== 'vencido',
-      plano: 'TAXAUDIT_PRO',
-      ciclo: payload.ciclo,
-      status: payload.status,
-      chaveLicenca: `TA-PRO-${payload.ciclo.toUpperCase()}-${payload.ultimoPagamentoId.slice(-6)}`,
+      ativa: payloadFinal.status !== 'vencido',
+      plano: payloadFinal.plano,
+      ciclo: payloadFinal.ciclo,
+      status: payloadFinal.status,
+      chaveLicenca: emTrial
+        ? `TA-TRIAL-7D-${payloadFinal.ultimoPagamentoId.slice(-6)}`
+        : `TA-PRO-${payloadFinal.ciclo.toUpperCase()}-${payloadFinal.ultimoPagamentoId.slice(-6)}`,
       empresaLicenciada: empresa.razaoSocial,
       cnpjLicenciado: empresa.cnpj,
       emailTitular: empresa.emailContato || firebaseUser?.email || licenca.emailTitular,
-      dataAtivacao: payload.dataInicioAssinatura,
-      dataExpiracao: payload.dataExpiracao,
-      validade: `Válida até ${payload.dataExpiracao}`,
-      renovacaoAutomatica: payload.renovacaoAutomatica,
+      dataAtivacao: payloadFinal.dataInicioAssinatura,
+      dataExpiracao: payloadFinal.dataExpiracao,
+      validade: emTrial
+        ? `Teste gratuito de ${DIAS_TESTE_GRATUITO} dias até ${payloadFinal.dataExpiracao}`
+        : `Válida até ${payloadFinal.dataExpiracao}`,
+      renovacaoAutomatica: emTrial ? false : payloadFinal.renovacaoAutomatica,
       statusPagamento:
-        payload.status === 'ativo'
+        payloadFinal.status === 'trial'
+          ? 'TRIAL'
+          : payloadFinal.status === 'ativo'
           ? 'ATIVO'
-          : payload.status === 'cancelado'
+          : payloadFinal.status === 'cancelado'
           ? 'CANCELADO'
           : 'VENCIDO',
-      valorPago: payload.valorCiclo,
-      valorMensalEquivalente: planoInfo.precoMensalEquivalente,
-      formaPagamento: payload.renovacaoAutomatica
-        ? `Assinatura Recorrente (${payload.gatewayPagamento.toUpperCase()})`
-        : `Ciclo Avulso (${payload.gatewayPagamento.toUpperCase()})`,
-      gatewayPagamento: payload.gatewayPagamento,
-      idTransacao: payload.ultimoPagamentoId,
-      suporteTecnico:
-        payload.ciclo === 'bienal'
-          ? 'Dedicado + Onboarding'
-          : payload.ciclo === 'anual'
-          ? 'Prioritário (12h)'
-          : payload.ciclo === 'semestral'
-          ? 'Prioritário (24h)'
-          : 'Padrão (48h úteis)'
+      valorPago: emTrial ? 0 : payloadFinal.valorCiclo,
+      valorMensalEquivalente: emTrial ? 0 : planoInfo.precoMensalEquivalente,
+      formaPagamento: emTrial
+        ? `Período de Teste Gratuito (${DIAS_TESTE_GRATUITO} dias · sem cartão)`
+        : payloadFinal.renovacaoAutomatica
+        ? `Assinatura Recorrente (${payloadFinal.gatewayPagamento.toUpperCase()})`
+        : `Ciclo Avulso (${payloadFinal.gatewayPagamento.toUpperCase()})`,
+      gatewayPagamento: payloadFinal.gatewayPagamento,
+      idTransacao: payloadFinal.ultimoPagamentoId,
+      suporteTecnico: emTrial
+        ? 'Suporte de Avaliação (48h úteis)'
+        : payloadFinal.ciclo === 'bienal'
+        ? 'Dedicado + Onboarding'
+        : payloadFinal.ciclo === 'anual'
+        ? 'Prioritário (12h)'
+        : payloadFinal.ciclo === 'semestral'
+        ? 'Prioritário (24h)'
+        : 'Padrão (48h úteis)',
+      trialUsado: payloadFinal.trialUsado
     };
 
     setLicenca(novaLicenca);
@@ -217,7 +236,7 @@ export const LicencaComercialView: React.FC<LicencaComercialViewProps> = ({
     if (onAtualizarEmpresaAssinatura) {
       setSincronizandoNuvem(true);
       try {
-        await onAtualizarEmpresaAssinatura(payload);
+        await onAtualizarEmpresaAssinatura(payloadFinal);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Falha ao gravar assinatura no Firebase.';
         mostrarFeedback('erro', msg);
@@ -392,10 +411,31 @@ export const LicencaComercialView: React.FC<LicencaComercialViewProps> = ({
     );
   };
 
+  const handleIniciarTrial7Dias = async () => {
+    const hoje = new Date().toISOString().slice(0, 10);
+    const expTrial = calcularDataExpiracaoTrial(hoje, DIAS_TESTE_GRATUITO);
+    await aplicarAssinaturaConfirmada({
+      plano: 'TRIAL',
+      ciclo: estado.ciclo,
+      status: 'trial',
+      dataInicioAssinatura: hoje,
+      dataExpiracao: expTrial,
+      renovacaoAutomatica: false,
+      gatewayPagamento: 'sandbox',
+      ultimoPagamentoId: `TRIAL-${Date.now()}`,
+      valorCiclo: 0,
+      trialUsado: true
+    });
+    mostrarFeedback(
+      'ok',
+      `Período de teste gratuito de ${DIAS_TESTE_GRATUITO} dias ativado até ${expTrial}. Sem cartão e sem cobrança automática.`
+    );
+  };
+
   const handleSimularExpiracao = async () => {
     const ontem = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
     await aplicarAssinaturaConfirmada({
-      plano: 'TAXAUDIT_PRO',
+      plano: estado.emTrial ? 'TRIAL' : 'TAXAUDIT_PRO',
       ciclo: estado.ciclo,
       status: 'vencido',
       dataInicioAssinatura: estado.dataInicio,
@@ -403,11 +443,14 @@ export const LicencaComercialView: React.FC<LicencaComercialViewProps> = ({
       renovacaoAutomatica: false,
       gatewayPagamento: estado.gatewayPagamento,
       ultimoPagamentoId: empresa.ultimoPagamentoId || licenca.idTransacao || `EXP-${Date.now()}`,
-      valorCiclo: estado.valorCiclo
+      valorCiclo: estado.valorCiclo,
+      trialUsado: true
     });
     mostrarFeedback(
       'erro',
-      `Simulação aplicada: assinatura vencida em ${ontem}. Os módulos avançados foram bloqueados até a renovação.`
+      estado.emTrial
+        ? `Simulação aplicada: período de teste de ${DIAS_TESTE_GRATUITO} dias encerrado em ${ontem}. Os módulos avançados foram bloqueados até a assinatura.`
+        : `Simulação aplicada: assinatura vencida em ${ontem}. Os módulos avançados foram bloqueados até a renovação.`
     );
   };
 
@@ -424,7 +467,8 @@ export const LicencaComercialView: React.FC<LicencaComercialViewProps> = ({
       renovacaoAutomatica: true,
       gatewayPagamento: 'sandbox',
       ultimoPagamentoId: `REAT-${Date.now()}`,
-      valorCiclo: planoInfo.valorCiclo
+      valorCiclo: planoInfo.valorCiclo,
+      trialUsado: true
     });
     mostrarFeedback('ok', `Assinatura reativada no ciclo ${formatarNomeCiclo(estado.ciclo)} até ${novaExp}.`);
   };
@@ -448,47 +492,84 @@ export const LicencaComercialView: React.FC<LicencaComercialViewProps> = ({
               <span>TaxAudit PRO &middot; Assinatura Corporativa</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-              Planos por Ciclo com Economia Progressiva
+              Teste Grátis por 7 Dias &amp; Planos por Ciclo
             </h1>
             <p className="text-sm text-slate-300 leading-relaxed">
-              Auditoria de NF-e/CT-e/NFS-e, conciliação ERP em 2 camadas, simulador da Reforma Tributária (IBS/CBS LC 214) e cofre backend ICP-Brasil em uma assinatura transparente, sem taxa de adesão.
+              Experimente auditoria de NF-e/CT-e/NFS-e, conciliação ERP em 2 camadas, Reforma Tributária (IBS/CBS LC 214) e cofre backend ICP-Brasil por 7 dias sem cartão de crédito e sem cobrança automática.
             </p>
           </div>
 
           {/* Card de Status Atual da Empresa */}
-          <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 min-w-[300px] space-y-3">
+          <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 min-w-[310px] space-y-3">
             <div className="flex items-center justify-between gap-3">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                 Status da Assinatura
               </span>
               <span
                 className={`px-2.5 py-0.5 rounded-md text-[11px] font-extrabold uppercase ${
-                  estado.statusEfetivo === 'ativo'
+                  estado.emTrial
+                    ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
+                    : estado.statusEfetivo === 'ativo'
                     ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
                     : estado.statusEfetivo === 'cancelado'
                     ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
                     : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
                 }`}
               >
-                {estado.statusEfetivo === 'ativo'
+                {estado.emTrial
+                  ? `TESTE GRÁTIS (${DIAS_TESTE_GRATUITO}D)`
+                  : estado.statusEfetivo === 'ativo'
                   ? 'ATIVO'
                   : estado.statusEfetivo === 'cancelado'
                   ? 'CANCELADO (ACESSO ATÉ VENC.)'
+                  : estado.trialExpirado
+                  ? 'TESTE ENCERRADO'
                   : 'VENCIDO'}
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 text-xs pt-1 border-t border-slate-800">
+            {estado.emTrial && (
+              <div className="space-y-1.5 pt-1">
+                <div className="flex justify-between text-[11px]">
+                  <span className="text-sky-300 font-semibold">Período de avaliação gratuita</span>
+                  <span className="font-mono tabular-nums text-white font-bold">
+                    {Math.max(0, Math.min(DIAS_TESTE_GRATUITO, estado.diasRestantes))}/{DIAS_TESTE_GRATUITO} dias
+                  </span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full bg-sky-400 transition-all"
+                    style={{
+                      width: `${Math.max(
+                        6,
+                        Math.min(100, (Math.max(0, estado.diasRestantes) / DIAS_TESTE_GRATUITO) * 100)
+                      )}%`
+                    }}
+                  />
+                </div>
+                <p className="text-[10px] text-slate-400">
+                  Sem cartão cadastrado · Nenhuma cobrança automática ao final.
+                </p>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-3 text-xs pt-2 border-t border-slate-800">
               <div>
-                <p className="text-slate-400 text-[11px]">Ciclo contratado</p>
-                <p className="font-bold text-white">{formatarNomeCiclo(estado.ciclo)}</p>
+                <p className="text-slate-400 text-[11px]">Plano / Ciclo</p>
+                <p className="font-bold text-white">
+                  {estado.emTrial
+                    ? `Trial ${DIAS_TESTE_GRATUITO} dias (Grátis)`
+                    : estado.trialExpirado
+                    ? `Trial encerrado`
+                    : formatarNomeCiclo(estado.ciclo)}
+                </p>
               </div>
               <div>
                 <p className="text-slate-400 text-[11px]">Expira em</p>
                 <p className="font-mono tabular-nums font-bold text-white">{estado.dataExpiracao}</p>
               </div>
               <div>
-                <p className="text-slate-400 text-[11px]">Saldo do ciclo</p>
+                <p className="text-slate-400 text-[11px]">Saldo do prazo</p>
                 <p
                   className={`font-mono tabular-nums font-bold ${
                     estado.diasRestantes < 0
@@ -503,13 +584,17 @@ export const LicencaComercialView: React.FC<LicencaComercialViewProps> = ({
               </div>
               <div>
                 <p className="text-slate-400 text-[11px]">Renovação</p>
-                <button
-                  type="button"
-                  onClick={handleAlternarRenovacao}
-                  className="font-bold text-emerald-400 hover:text-emerald-300 underline underline-offset-2 text-left"
-                >
-                  {estado.renovacaoAutomatica ? 'Automática' : 'Avulsa (Manual)'}
-                </button>
+                {estado.emTrial || estado.trialExpirado ? (
+                  <span className="font-bold text-slate-300">Sem cobrança auto</span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleAlternarRenovacao}
+                    className="font-bold text-emerald-400 hover:text-emerald-300 underline underline-offset-2 text-left"
+                  >
+                    {estado.renovacaoAutomatica ? 'Automática' : 'Avulsa (Manual)'}
+                  </button>
+                )}
               </div>
             </div>
 
@@ -518,6 +603,15 @@ export const LicencaComercialView: React.FC<LicencaComercialViewProps> = ({
                 CNPJ: <strong className="font-mono text-slate-200">{empresa.cnpj}</strong>
               </span>
               <div className="flex items-center gap-2">
+                {!estado.trialUsado && !estado.acessoProLiberado && (
+                  <button
+                    type="button"
+                    onClick={handleIniciarTrial7Dias}
+                    className="text-sky-400 hover:text-sky-300 font-bold transition"
+                  >
+                    Iniciar 7 dias grátis
+                  </button>
+                )}
                 {estado.statusEfetivo === 'ativo' && (
                   <button
                     type="button"
@@ -532,18 +626,28 @@ export const LicencaComercialView: React.FC<LicencaComercialViewProps> = ({
                     type="button"
                     onClick={handleSimularExpiracao}
                     className="text-slate-500 hover:text-rose-300 font-semibold transition"
-                    title="Testar bloqueio automático de módulos PRO ao vencer"
+                    title="Testar bloqueio automático dos módulos PRO ao expirar"
                   >
-                    Testar vencimento
+                    {estado.emTrial ? 'Simular fim do teste' : 'Testar vencimento'}
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={handleReativarCicloAtual}
-                    className="text-emerald-400 hover:text-emerald-300 font-bold transition"
-                  >
-                    Reativar ciclo teste
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleIniciarTrial7Dias}
+                      className="text-sky-400 hover:text-sky-300 font-semibold transition"
+                      title="Somente para simulação de validação"
+                    >
+                      Testar 7d
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleReativarCicloAtual}
+                      className="text-emerald-400 hover:text-emerald-300 font-bold transition"
+                    >
+                      Reativar PRO
+                    </button>
+                  </div>
                 )}
               </div>
             </div>
@@ -571,14 +675,16 @@ export const LicencaComercialView: React.FC<LicencaComercialViewProps> = ({
         </div>
       )}
 
-      {/* Alerta se a assinatura estiver vencida */}
+      {/* Alerta se a assinatura ou o teste gratuito estiver vencido */}
       {!estado.acessoProLiberado && (
         <div className="bg-rose-50 border border-rose-300 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <Lock className="w-5 h-5 text-rose-600 mt-0.5 shrink-0" />
             <div>
               <h2 className="text-sm font-extrabold text-rose-950">
-                Assinatura vencida em {estado.dataExpiracao} — Acesso PRO suspenso
+                {estado.trialExpirado
+                  ? `Seu período de teste gratuito de ${DIAS_TESTE_GRATUITO} dias terminou em ${estado.dataExpiracao}`
+                  : `Assinatura vencida em ${estado.dataExpiracao} — Acesso PRO suspenso`}
               </h2>
               <p className="text-xs text-rose-800 mt-1">
                 Seus dados e cadastros permanecem preservados no Firebase e no Banco Interno. Escolha um dos 4 ciclos abaixo para liberar imediatamente auditoria, conciliação e SPED.
@@ -589,7 +695,7 @@ export const LicencaComercialView: React.FC<LicencaComercialViewProps> = ({
             href="#checkout-taxaudit"
             className="px-4 py-2.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold shrink-0 text-center transition"
           >
-            Renovar TaxAudit PRO
+            {estado.trialExpirado ? 'Escolher Plano PRO' : 'Renovar TaxAudit PRO'}
           </a>
         </div>
       )}
@@ -602,18 +708,19 @@ export const LicencaComercialView: React.FC<LicencaComercialViewProps> = ({
               Escolha o ciclo de assinatura do TaxAudit PRO
             </h2>
             <p className="text-xs text-slate-600">
-              Mesmo conjunto completo de recursos fiscais em todos os ciclos — você escolhe o horizonte e o desconto.
+              Experimente gratuitamente por {DIAS_TESTE_GRATUITO} dias sem cartão. Ao decidir continuar, escolha o ciclo e economize até 34%.
             </p>
           </div>
           <span className="text-xs font-semibold text-emerald-700">
-            Garantia de reembolso integral em até 7 dias
+            7 dias grátis + garantia de reembolso em até 7 dias
           </span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
           {PLANOS_TAXAUDIT_PRO.map(plano => {
             const selecionado = cicloSelecionado === plano.ciclo;
-            const eCicloAtivo = estado.acessoProLiberado && estado.ciclo === plano.ciclo;
+            const eCicloAtivo =
+              estado.acessoProLiberado && !estado.emTrial && estado.ciclo === plano.ciclo;
             const destaque = Boolean(plano.destaque);
 
             return (
@@ -1123,11 +1230,12 @@ export const LicencaComercialView: React.FC<LicencaComercialViewProps> = ({
           <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2">
             <p className="font-bold text-slate-100">Campos gravados no documento da empresa (Firestore)</p>
             <pre className="font-mono text-[11px] text-emerald-300 overflow-x-auto leading-relaxed">
-{`plano: "TAXAUDIT_PRO"
+{`plano: "${estado.plano}" // TRIAL | TAXAUDIT_PRO
 ciclo: "${estado.ciclo}" // mensal | semestral | anual | bienal
-status: "${estado.statusEfetivo}" // ativo | vencido | cancelado
+status: "${estado.statusEfetivo}" // trial | ativo | vencido | cancelado
 dataExpiracao: "${estado.dataExpiracao}"
 renovacaoAutomatica: ${estado.renovacaoAutomatica}
+trialUsado: ${estado.trialUsado}
 gatewayPagamento: "${estado.gatewayPagamento}"`}
             </pre>
           </div>

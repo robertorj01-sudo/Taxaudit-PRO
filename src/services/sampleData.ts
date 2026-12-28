@@ -3,6 +3,13 @@ import { TaxRuleEngine } from './taxRuleEngine';
 import { XmlFiscalParser } from './xmlParser';
 import { SAMPLE_XML_NFSE_PADRAO_NACIONAL } from './nfseService';
 
+const DATA_INICIO_TRIAL_PADRAO = new Date().toISOString().slice(0, 10);
+const DATA_FIM_TRIAL_PADRAO = (() => {
+  const d = new Date(`${DATA_INICIO_TRIAL_PADRAO}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 7);
+  return d.toISOString().slice(0, 10);
+})();
+
 export const EMPRESA_PADRAO: Empresa = {
   id: 'EMP-001',
   cnpj: '12.345.678/0001-90',
@@ -25,14 +32,15 @@ export const EMPRESA_PADRAO: Empresa = {
   cep: '01310-100',
   aliquotaIcmsPadrao: 18,
   aproveitamentoCreditoInsumos: 100,
-  plano: 'TAXAUDIT_PRO',
+  plano: 'TRIAL',
   ciclo: 'anual',
-  status: 'ativo',
-  dataInicioAssinatura: '2026-06-01',
-  dataExpiracao: '2027-06-01',
-  renovacaoAutomatica: true,
+  status: 'trial',
+  dataInicioAssinatura: DATA_INICIO_TRIAL_PADRAO,
+  dataExpiracao: DATA_FIM_TRIAL_PADRAO,
+  renovacaoAutomatica: false,
   gatewayPagamento: 'sandbox',
-  valorCiclo: 1368
+  valorCiclo: 0,
+  trialUsado: true
 };
 
 export const USUARIOS_PADRAO: UsuarioApp[] = [
@@ -107,23 +115,23 @@ export const CERTIFICADO_PADRAO: CertificadoDigitalInfo = {
 
 export const LICENCA_PADRAO: LicencaComercial = {
   ativa: true,
-  plano: 'TAXAUDIT_PRO',
+  plano: 'TRIAL',
   ciclo: 'anual',
-  status: 'ativo',
-  chaveLicenca: 'TA-PRO-ANUAL-2026-F89A-42C1',
+  status: 'trial',
+  chaveLicenca: `TA-TRIAL-7D-${DATA_INICIO_TRIAL_PADRAO.slice(0, 4)}`,
   empresaLicenciada: 'BRASIL FISCAL & TRIBUTOS INDÚSTRIA E COMÉRCIO S/A',
   cnpjLicenciado: '12.345.678/0001-90',
   emailTitular: 'roberto.pereira@empresa.com.br',
-  dataAtivacao: '2026-06-01',
-  dataExpiracao: '2027-06-01',
-  validade: 'Ciclo Anual (Renovação em 2027-06-01)',
-  renovacaoAutomatica: true,
-  statusPagamento: 'ATIVO',
-  valorPago: 1368.0,
-  valorMensalEquivalente: 114.0,
-  formaPagamento: 'Cartão / PIX Recorrente',
+  dataAtivacao: DATA_INICIO_TRIAL_PADRAO,
+  dataExpiracao: DATA_FIM_TRIAL_PADRAO,
+  validade: `Teste gratuito de 7 dias até ${DATA_FIM_TRIAL_PADRAO}`,
+  renovacaoAutomatica: false,
+  statusPagamento: 'TRIAL',
+  valorPago: 0,
+  valorMensalEquivalente: 0,
+  formaPagamento: 'Período de Teste Gratuito (7 dias · sem cartão)',
   gatewayPagamento: 'sandbox',
-  idTransacao: 'TX-ANUAL-982147365',
+  idTransacao: `TRIAL-7D-${DATA_INICIO_TRIAL_PADRAO}`,
   modulosHabilitados: [
     'Auditoria Fiscal Inteligente Explicável',
     'Conciliação ERP em 2 Camadas & Reforma IBS/CBS (LC 214)',
@@ -135,7 +143,8 @@ export const LICENCA_PADRAO: LicencaComercial = {
     'Trilha de Auditoria Imutável'
   ],
   limiteNotasFiscais: 'Ilimitado (Sem restrição de volume)',
-  suporteTecnico: 'Prioritário (12h)'
+  suporteTecnico: 'Suporte de Avaliação (48h úteis)',
+  trialUsado: true
 };
 
 // XML de Exemplo 1: Operação Interestadual com CFOP interno indevido (5102) e Alíquota 18% em vez de 7%

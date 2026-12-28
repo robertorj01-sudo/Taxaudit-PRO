@@ -178,8 +178,8 @@ function buildMutableEmpresaPayload(empresa: Empresa, includeDeleteForEmpty: boo
     payload.anoTransicaoReforma = deleteField();
   }
 
-  if (empresa.plano === 'TAXAUDIT_PRO') {
-    payload.plano = 'TAXAUDIT_PRO';
+  if (empresa.plano === 'TAXAUDIT_PRO' || empresa.plano === 'TRIAL') {
+    payload.plano = empresa.plano;
   } else if (includeDeleteForEmpty) {
     payload.plano = deleteField();
   }
@@ -196,6 +196,7 @@ function buildMutableEmpresaPayload(empresa: Empresa, includeDeleteForEmpty: boo
   }
 
   if (
+    empresa.status === 'trial' ||
     empresa.status === 'ativo' ||
     empresa.status === 'vencido' ||
     empresa.status === 'cancelado'
@@ -255,6 +256,12 @@ function buildMutableEmpresaPayload(empresa: Empresa, includeDeleteForEmpty: boo
     payload.valorCiclo = Math.round(empresa.valorCiclo * 100) / 100;
   } else if (includeDeleteForEmpty) {
     payload.valorCiclo = deleteField();
+  }
+
+  if (typeof empresa.trialUsado === 'boolean') {
+    payload.trialUsado = empresa.trialUsado;
+  } else if (includeDeleteForEmpty) {
+    payload.trialUsado = deleteField();
   }
 
   return payload;
@@ -354,7 +361,7 @@ export async function listarEmpresasFirestore(uid: string): Promise<EmpresaFires
         aliquotaIbsPadrao: typeof data.aliquotaIbsPadrao === 'number' ? data.aliquotaIbsPadrao : undefined,
         aliquotaCbsPadrao: typeof data.aliquotaCbsPadrao === 'number' ? data.aliquotaCbsPadrao : undefined,
         anoTransicaoReforma: typeof data.anoTransicaoReforma === 'number' ? data.anoTransicaoReforma : undefined,
-        plano: data.plano === 'TAXAUDIT_PRO' ? 'TAXAUDIT_PRO' : undefined,
+        plano: data.plano === 'TAXAUDIT_PRO' || data.plano === 'TRIAL' ? data.plano : undefined,
         ciclo: data.ciclo,
         status: data.status,
         dataInicioAssinatura: typeof data.dataInicioAssinatura === 'string' ? data.dataInicioAssinatura : undefined,
@@ -362,7 +369,8 @@ export async function listarEmpresasFirestore(uid: string): Promise<EmpresaFires
         renovacaoAutomatica: typeof data.renovacaoAutomatica === 'boolean' ? data.renovacaoAutomatica : undefined,
         gatewayPagamento: data.gatewayPagamento,
         ultimoPagamentoId: typeof data.ultimoPagamentoId === 'string' ? data.ultimoPagamentoId : undefined,
-        valorCiclo: typeof data.valorCiclo === 'number' ? data.valorCiclo : undefined
+        valorCiclo: typeof data.valorCiclo === 'number' ? data.valorCiclo : undefined,
+        trialUsado: typeof data.trialUsado === 'boolean' ? data.trialUsado : undefined
       } as EmpresaFirestoreRecord;
     });
   } catch (error) {
@@ -449,6 +457,7 @@ export async function atualizarAssinaturaEmpresaFirestore(
     | 'gatewayPagamento'
     | 'ultimoPagamentoId'
     | 'valorCiclo'
+    | 'trialUsado'
   >
 ): Promise<EmpresaFirestoreRecord> {
   const atualizada: Empresa = {
