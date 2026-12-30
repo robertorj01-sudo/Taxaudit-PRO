@@ -257,7 +257,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </p>
         <div className="flex items-center justify-between text-[11px] text-slate-400 mt-1">
           <span className="font-mono text-[10.5px] text-slate-300">
-            CNPJ: {empresa?.cnpj || '12.345.678/0001-90'}
+            CNPJ: {empresa?.cnpj || 'Não informado'}
           </span>
           <span className="px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-400 font-mono text-[9.5px] border border-emerald-800/40 font-semibold">
             {empresa?.regimeTributario === 'SIMPLES_NACIONAL'

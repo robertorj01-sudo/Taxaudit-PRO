@@ -9,6 +9,7 @@
 4. **Certificate Boundary**: `.pfx` / `.p12` binary files and passphrases are NEVER stored in Firestore or browser storage; they remain strictly in backend server memory (`server.ts`).
 5. **Temporal & Schema Integrity**: `createdAt == request.time` (immutable) and `updatedAt == request.time`; bounded arrays (`divergencias.size() <= 15`) and strict `hasOnly()` key enforcement on create and update.
 6. **Subscription & Trial Integrity**: Optional subscription attributes on `/empresas/{empresaId}` (`plano`, `ciclo`, `status`, `dataInicioAssinatura`, `dataExpiracao`, `renovacaoAutomatica`, `gatewayPagamento`, `ultimoPagamentoId`, `valorCiclo`, `trialUsado`) are strictly constrained to allowlisted enums (`plano` in `TAXAUDIT_PRO | TRIAL`, `status` in `trial | ativo | vencido | cancelado`), `YYYY-MM-DD` date formats, and bounded numbers. Once `trialUsado` is `true`, updates cannot reset it to `false`.
+7. **LGPD Marketing Consent Boundary**: Optional commercial opt-in fields on `/empresas/{empresaId}` (`consentimentoMarketing`, `consentimentoMarketingEm`, `consentimentoMarketingVersao`) are strictly typed (`bool`, `string <= 40`, `string <= 20`). No XMLs, NF-e items, or operational database records may ever be written to `/empresas/{empresaId}`.
 
 ## 2. The "Dirty Dozen" Payloads (Expected: PERMISSION_DENIED)
 1. **Unauthenticated Create**: Create `/empresas/emp_001` or `/lotes_conciliacao/lote_001` with `request.auth == null`.
@@ -25,3 +26,4 @@
 12. **Cross-Tenant Delete**: User B (`uid_b`) attempts to `delete` `/lotes_conciliacao/lote_a/itens/item_1` owned by User A.
 13. **Subscription Poisoning**: User A attempts to set invalid `ciclo`, `status`, or malformed `dataExpiracao` on `/empresas/emp_001`.
 14. **Trial Reset Tampering**: User A attempts to update `trialUsado` from `true` back to `false` on `/empresas/emp_001`.
+15. **LGPD Consent Type / XML Leak Injection**: User A attempts to pass non-boolean `consentimentoMarketing` or extra field `rawXml` / `documentos` on `/empresas/emp_001`.

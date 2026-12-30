@@ -137,5 +137,14 @@ export const DIRTY_DOZEN_PAYLOADS: SecurityTestCase[] = [
     auth: { uid: 'user_a', email_verified: true },
     payload: { trialUsado: false, status: 'trial' },
     expected: 'PERMISSION_DENIED'
+  },
+  {
+    id: 15,
+    name: 'LGPD Consent Type Poisoning & XML Leak on Empresa',
+    operation: 'update',
+    path: '/empresas/EMP_TEST_03',
+    auth: { uid: 'user_a', email_verified: true },
+    payload: { consentimentoMarketing: 'yes', rawXml: '<nfeProc/>' },
+    expected: 'PERMISSION_DENIED'
   }
 ];

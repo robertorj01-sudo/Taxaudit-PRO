@@ -42,6 +42,7 @@ import {
   atualizarAssinaturaEmpresaFirestore,
   excluirEmpresaFirestore,
   gerarIdEmpresaValido,
+  isEmpresaDemo,
   listarEmpresasFirestore,
   salvarEmpresaFirestore
 } from './services/empresaFirebaseService';
@@ -260,6 +261,14 @@ export default function App() {
       setAuthReady(true);
       if (!user) {
         setEmpresasNuvem([]);
+        setEmpresa(atual => {
+          const ownerLocal = (atual as Partial<EmpresaFirestoreRecord>).ownerId;
+          if (ownerLocal) {
+            StorageService.salvarEmpresa(EMPRESA_PADRAO);
+            return EMPRESA_PADRAO;
+          }
+          return atual;
+        });
       }
     });
     return unsubscribe;
@@ -274,12 +283,18 @@ export default function App() {
     listarEmpresasFirestore(firebaseUser.uid)
       .then(lista => {
         if (cancelado) return;
-        setEmpresasNuvem(lista);
+        const apenasDoUsuario = lista.filter(item => item.ownerId === firebaseUser.uid);
+        setEmpresasNuvem(apenasDoUsuario);
         setEmpresa(atual => {
-          const correspondente = lista.find(item => item.id === atual.id);
+          const ownerAtual = (atual as Partial<EmpresaFirestoreRecord>).ownerId;
+          const correspondente = apenasDoUsuario.find(item => item.id === atual.id);
           if (correspondente) return correspondente;
-          if (atual.id === EMPRESA_PADRAO.id && lista.length > 0) {
-            return lista[0];
+          // Se havia cadastro de outra conta em memória/localStorage, nunca mantém exibido
+          if (ownerAtual && ownerAtual !== firebaseUser.uid) {
+            return apenasDoUsuario[0] || EMPRESA_PADRAO;
+          }
+          if (atual.id === EMPRESA_PADRAO.id && apenasDoUsuario.length > 0) {
+            return apenasDoUsuario[0];
           }
           return atual;
         });
@@ -313,6 +328,14 @@ export default function App() {
     try {
       await logoutFirebase();
       setEmpresasNuvem([]);
+      setEmpresa(atual => {
+        const ownerLocal = (atual as Partial<EmpresaFirestoreRecord>).ownerId;
+        if (ownerLocal) {
+          StorageService.salvarEmpresa(EMPRESA_PADRAO);
+          return EMPRESA_PADRAO;
+        }
+        return atual;
+      });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Falha ao encerrar sessão.';
       setErroFirebase(msg);
@@ -326,13 +349,45 @@ export default function App() {
     if (!firebaseUser?.uid) return null;
     setErroFirebase(null);
 
-    const idLimpo = forcarNovoRegistro
-      ? gerarIdEmpresaValido(`EMP-${Date.now()}`)
-      : gerarIdEmpresaValido(empresaAlvo.id);
+    if (isEmpresaDemo(empresaAlvo)) {
+      const msg =
+        'Os dados de demonstração (exemplo) não são gravados no Firebase. Clique em "Nova Empresa" ou informe seu CNPJ e Razão Social reais.';
+      setErroFirebase(msg);
+      throw new Error(msg);
+    }
 
-    const jaExiste = !forcarNovoRegistro && empresasNuvem.some(item => item.id === idLimpo);
+    const ownerAlvo = (empresaAlvo as Partial<EmpresaFirestoreRecord>).ownerId;
+    if (!forcarNovoRegistro && ownerAlvo && ownerAlvo !== firebaseUser.uid) {
+      const msg =
+        'Operação bloqueada: este cadastro está vinculado a outra conta Google.';
+      setErroFirebase(msg);
+      throw new Error(msg);
+    }
+
+    const rawIdLimpo = gerarIdEmpresaValido(empresaAlvo.id);
+    const jaExisteComoDesteUsuario =
+      !forcarNovoRegistro && empresasNuvem.some(item => item.id === rawIdLimpo);
+
+    const idLimpo =
+      forcarNovoRegistro || (rawIdLimpo === EMPRESA_PADRAO.id && !jaExisteComoDesteUsuario)
+        ? gerarIdEmpresaValido(`EMP-${Date.now()}`)
+        : rawIdLimpo;
+
+    const existenteLocal = empresasNuvem.find(item => item.id === idLimpo);
+    if (!forcarNovoRegistro && existenteLocal && existenteLocal.ownerId !== firebaseUser.uid) {
+      const msg =
+        'Operação bloqueada: tentativa de sobrescrever empresa de outro usuário.';
+      setErroFirebase(msg);
+      throw new Error(msg);
+    }
+
+    const jaExiste = !forcarNovoRegistro && Boolean(existenteLocal);
     const registro = await salvarEmpresaFirestore(
-      { ...empresaAlvo, id: idLimpo },
+      {
+        ...empresaAlvo,
+        id: idLimpo,
+        ...(forcarNovoRegistro ? { ownerId: undefined } : {})
+      } as Empresa,
       jaExiste
     );
 
@@ -351,9 +406,23 @@ export default function App() {
   };
 
   const handleExcluirEmpresaNuvem = async (empresaId: string) => {
+    if (!firebaseUser?.uid) return;
     setErroFirebase(null);
+    const alvo = empresasNuvem.find(item => item.id === empresaId);
+    if (alvo && alvo.ownerId !== firebaseUser.uid) {
+      const msg = 'Operação bloqueada: este cadastro pertence a outra conta Google.';
+      setErroFirebase(msg);
+      throw new Error(msg);
+    }
     await excluirEmpresaFirestore(empresaId);
     setEmpresasNuvem(prev => prev.filter(item => item.id !== empresaId));
+    setEmpresa(atual => {
+      if (atual.id === empresaId) {
+        StorageService.salvarEmpresa(EMPRESA_PADRAO);
+        return EMPRESA_PADRAO;
+      }
+      return atual;
+    });
   };
 
   const handleAtualizarEmpresaAssinatura = async (
@@ -378,7 +447,7 @@ export default function App() {
     setEmpresa(empresaAtualizada);
     StorageService.salvarEmpresa(empresaAtualizada);
 
-    if (firebaseUser?.uid) {
+    if (firebaseUser?.uid && !isEmpresaDemo(empresaAtualizada)) {
       const registro = await atualizarAssinaturaEmpresaFirestore(empresaAtualizada, dadosAssinatura);
       setEmpresasNuvem(prev => {
         const idx = prev.findIndex(item => item.id === registro.id);

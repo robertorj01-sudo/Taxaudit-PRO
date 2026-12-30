@@ -194,6 +194,20 @@
           "type": "boolean",
           "description": "Indica se o período de teste gratuito de 7 dias já foi utilizado por esta empresa."
         },
+        "consentimentoMarketing": {
+          "type": "boolean",
+          "description": "Opt-in explícito LGPD para comunicações comerciais/promocionais via e-mail ou telefone fiscal."
+        },
+        "consentimentoMarketingEm": {
+          "type": "string",
+          "description": "Data/hora ISO do último registro ou revogação do consentimento de marketing.",
+          "maxLength": 40
+        },
+        "consentimentoMarketingVersao": {
+          "type": "string",
+          "description": "Versão do termo de consentimento LGPD aceito ou revogado.",
+          "maxLength": 20
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

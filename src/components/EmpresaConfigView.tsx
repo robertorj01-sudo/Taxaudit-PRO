@@ -5,7 +5,9 @@ import {
   compactarLogotipoParaFirestore,
   EMPRESA_LIMITS,
   EmpresaFirestoreRecord,
-  gerarIdEmpresaValido
+  gerarIdEmpresaValido,
+  isEmpresaDemo,
+  VERSAO_TERMO_MARKETING_LGPD
 } from '../services/empresaFirebaseService';
 import {
   Building2,
@@ -28,7 +30,8 @@ import {
   PlusCircle,
   RefreshCw,
   AlertCircle,
-  Check
+  Check,
+  HardDrive
 } from 'lucide-react';
 
 interface EmpresaConfigViewProps {
@@ -71,6 +74,11 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
   const [salvandoNuvem, setSalvandoNuvem] = useState(false);
   const [confirmandoExclusaoId, setConfirmandoExclusaoId] = useState<string | null>(null);
   const [logoPreview, setLogoPreview] = useState<string | undefined>(empresa.logotipoUrl);
+
+  const ehEmpresaDemo = isEmpresaDemo(formData);
+  const empresaAtivaSincronizada = firebaseUser
+    ? empresasNuvem.find(item => item.id === formData.id && item.ownerId === firebaseUser.uid)
+    : undefined;
 
   useEffect(() => {
     setFormData({ ...empresa });
@@ -138,7 +146,8 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
       perfilSped: 'A',
       dataInicioAtividades: new Date().toISOString().slice(0, 10),
       aliquotaIcmsPadrao: 18,
-      aproveitamentoCreditoInsumos: 100
+      aproveitamentoCreditoInsumos: 100,
+      consentimentoMarketing: false
     };
     setFormData(nova);
     setLogoPreview(undefined);
@@ -153,8 +162,24 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
     }
   };
 
+  const handleToggleConsentimentoMarketing = (autorizado: boolean) => {
+    setErroLocal(null);
+    setFormData(prev => ({
+      ...prev,
+      consentimentoMarketing: autorizado,
+      consentimentoMarketingEm: new Date().toISOString(),
+      consentimentoMarketingVersao: VERSAO_TERMO_MARKETING_LGPD
+    }));
+  };
+
   const handleSalvarApenasNuvem = async (comoNovo = false) => {
     if (!onSaveNuvem || !firebaseUser) return;
+    if (isEmpresaDemo(formData)) {
+      setErroLocal(
+        'Os dados de exemplo (Modo Demonstração) não podem ser salvos no Firebase. Clique em "Nova Empresa" ou preencha o CNPJ e a Razão Social reais.'
+      );
+      return;
+    }
     setErroLocal(null);
     setSalvoNuvemFeedback(null);
     setSalvandoNuvem(true);
@@ -166,7 +191,7 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
         setSalvoNuvemFeedback(
           comoNovo
             ? 'Nova empresa cadastrada no Firebase com sucesso!'
-            : 'Cadastro sincronizado no Firebase com sucesso!'
+            : 'Cadastro e consentimento LGPD sincronizados no Firebase com sucesso!'
         );
         setTimeout(() => setSalvoNuvemFeedback(null), 3500);
       }
@@ -199,6 +224,12 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
     setTimeout(() => setSalvoFeedback(false), 3000);
 
     if (firebaseUser && onSaveNuvem) {
+      if (isEmpresaDemo(formData)) {
+        setErroLocal(
+          'Alteração salva apenas localmente. Os dados de demonstração não são enviados ao Firebase — clique em "Nova Empresa" ou informe seu CNPJ/Razão Social reais.'
+        );
+        return;
+      }
       await handleSalvarApenasNuvem(false);
     }
   };
@@ -253,10 +284,10 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
             </div>
             <div>
               <h3 className="font-bold text-slate-900 text-sm">
-                Cadastros de Empresas na Nuvem (Firebase Firestore)
+                Cadastro de Empresas na Nuvem (Firebase Firestore)
               </h3>
               <p className="text-xs text-slate-500">
-                Guarde múltiplas empresas na sua conta Google e acesse de qualquer dispositivo com segurança.
+                Apenas os <strong>dados cadastrais da empresa</strong>, preferências LGPD e <strong>estado/assinatura</strong> sincronizam com sua conta Google. <strong>XMLs, itens e banco interno permanecem locais</strong> neste dispositivo/navegador (com exportação <code>.json</code>).
               </p>
             </div>
           </div>
@@ -266,8 +297,27 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
               <span className="text-xs text-slate-500">Verificando sessão...</span>
             ) : firebaseUser ? (
               <>
-                <span className="text-xs font-semibold text-slate-700 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200">
-                  {firebaseUser.email || firebaseUser.displayName}
+                <span
+                  className="text-xs font-semibold text-slate-700 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200 flex items-center gap-1.5"
+                  title={`Sessão Google autenticada (UID isolado): ${firebaseUser.uid}`}
+                >
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                  <span>{firebaseUser.email || firebaseUser.displayName}</span>
+                </span>
+                <span
+                  className={`text-[11px] font-semibold px-2.5 py-1.5 rounded-lg border ${
+                    ehEmpresaDemo
+                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                      : empresaAtivaSincronizada
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      : 'bg-blue-50 text-blue-800 border-blue-200'
+                  }`}
+                >
+                  {ehEmpresaDemo
+                    ? 'Demo local (não sincronizada)'
+                    : empresaAtivaSincronizada
+                    ? `Sincronizada · ${empresaAtivaSincronizada.id}`
+                    : `Novo cadastro local · ${formData.id}`}
                 </span>
                 <button
                   type="button"
@@ -308,12 +358,47 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
                   className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl flex items-center gap-2 shadow-sm transition"
                 >
                   <LogIn className="w-4 h-4 text-emerald-400" />
-                  <span>Entrar com Google para Salvar no Firebase</span>
+                  <span>Entrar com Google (Sincronizar Cadastro)</span>
                 </button>
               )
             )}
           </div>
         </div>
+
+        {/* Faixa de separação explícita: Nuvem vs. Local */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
+          <div className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50/60 border border-amber-200/80 text-amber-950">
+            <Cloud className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <span>
+              <strong>Nuvem (Firebase / Google):</strong> armazena somente ficha cadastral, parâmetros tributários, consentimento LGPD e assinatura/teste — isolados por conta (<code>ownerId</code>).
+            </span>
+          </div>
+          <div className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-700">
+            <HardDrive className="w-4 h-4 text-slate-600 shrink-0 mt-0.5" />
+            <span>
+              <strong>Local (Dispositivo / Navegador):</strong> XMLs das notas fiscais, itens detalhados e o banco interno ficam exclusivamente neste navegador/dispositivo, com backup manual <code>.json</code>.
+            </span>
+          </div>
+        </div>
+
+        {ehEmpresaDemo && (
+          <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <span>
+                <strong>Modo Demonstração (Dados de Exemplo):</strong> <em>{formData.razaoSocial}</em> ({formData.cnpj}) é apenas um preenchimento ilustrativo e <strong>não será gravado por engano no Firebase</strong>.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleNovaEmpresa}
+              className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-lg shrink-0 flex items-center gap-1.5 transition"
+            >
+              <PlusCircle className="w-3.5 h-3.5" />
+              <span>Cadastrar Minha Empresa</span>
+            </button>
+          </div>
+        )}
 
         {(erroLocal || erroFirebase) && (
           <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-start gap-2">
@@ -333,20 +418,26 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
           <div className="space-y-3">
             {carregandoEmpresasNuvem ? (
               <div className="text-xs text-slate-500 py-3">
-                Carregando empresas salvas no Firebase...
+                Carregando empresas vinculadas à sua conta Google...
               </div>
             ) : empresasNuvem.length === 0 ? (
               <div className="p-4 bg-slate-50 border border-dashed border-slate-300 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="text-xs text-slate-600">
-                  Nenhuma empresa salva no Firebase ainda. Preencha os dados abaixo e salve para gravar seu primeiro cadastro na nuvem.
+                  {ehEmpresaDemo
+                    ? 'Nenhuma empresa vinculada à sua conta ainda. Clique em "Nova Empresa" para informar seu CNPJ e Razão Social reais antes de salvar no Firebase.'
+                    : 'Nenhuma empresa salva no Firebase ainda. Revise os dados abaixo e salve para gravar apenas o cadastro na nuvem.'}
                 </div>
                 <button
                   type="button"
-                  onClick={() => handleSalvarApenasNuvem(false)}
+                  onClick={() => (ehEmpresaDemo ? handleNovaEmpresa() : handleSalvarApenasNuvem(false))}
                   disabled={salvandoNuvem}
                   className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shrink-0 transition"
                 >
-                  {salvandoNuvem ? 'Salvando...' : 'Salvar Empresa Atual no Firebase'}
+                  {ehEmpresaDemo
+                    ? 'Criar Cadastro Real'
+                    : salvandoNuvem
+                    ? 'Salvando...'
+                    : 'Salvar Cadastro no Firebase'}
                 </button>
               </div>
             ) : (
@@ -838,6 +929,45 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
               />
             </div>
           </div>
+
+          {/* Privacidade & Consentimento LGPD (E-mail e Telefone Fiscal) */}
+          <div className="pt-4 mt-2 border-t border-slate-100 space-y-2.5">
+            <div className="flex items-start gap-2.5 text-xs text-slate-700">
+              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="font-bold text-slate-900">Privacidade e Consentimento Comercial (LGPD)</p>
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  <strong>Uso cadastral/operacional:</strong> o e-mail e o telefone fiscal acima são utilizados estritamente para identificação da empresa, ficha cadastral, relatórios e avisos essenciais da assinatura.
+                </p>
+              </div>
+            </div>
+
+            <label className="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer hover:bg-slate-100/70 transition">
+              <input
+                id="optin-marketing-lgpd"
+                type="checkbox"
+                checked={Boolean(formData.consentimentoMarketing)}
+                onChange={e => handleToggleConsentimentoMarketing(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 shrink-0"
+              />
+              <span className="text-[11px] text-slate-700 leading-relaxed">
+                <strong>Autorização opcional para comunicações comerciais/marketing:</strong> aceito receber novidades de produto, conteúdos fiscais e ofertas do TaxAudit PRO pelo e-mail e/ou telefone fiscal informados. Posso revogar este consentimento a qualquer momento desmarcando esta opção.
+                <span className="block mt-1 font-mono text-[10px] text-slate-500">
+                  {formData.consentimentoMarketing
+                    ? `Consentimento concedido${
+                        formData.consentimentoMarketingEm
+                          ? ` em ${new Date(formData.consentimentoMarketingEm).toLocaleString('pt-BR')}`
+                          : ''
+                      } · ${formData.consentimentoMarketingVersao || VERSAO_TERMO_MARKETING_LGPD}`
+                    : formData.consentimentoMarketingEm
+                    ? `Consentimento revogado em ${new Date(formData.consentimentoMarketingEm).toLocaleString('pt-BR')} · ${
+                        formData.consentimentoMarketingVersao || VERSAO_TERMO_MARKETING_LGPD
+                      } (nenhum envio comercial autorizado)`
+                    : 'Status padrão: não autorizado para comunicações comerciais/marketing.'}
+                </span>
+              </span>
+            </label>
+          </div>
         </div>
 
         {/* Barra de Ações & Salvar */}
@@ -870,9 +1000,14 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
             {firebaseUser && onSaveNuvem && (
               <button
                 type="button"
-                disabled={salvandoNuvem}
+                disabled={salvandoNuvem || ehEmpresaDemo}
                 onClick={() => handleSalvarApenasNuvem(true)}
-                className="px-4 py-2.5 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold rounded-xl shadow-sm transition flex items-center gap-1.5"
+                title={
+                  ehEmpresaDemo
+                    ? 'Preencha os dados reais da empresa antes de salvar no Firebase'
+                    : 'Cria um novo registro de cadastro na nuvem (sem XMLs)'
+                }
+                className="px-4 py-2.5 bg-slate-800 hover:bg-slate-900 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold rounded-xl shadow-sm transition flex items-center gap-1.5"
               >
                 <PlusCircle className="w-3.5 h-3.5 text-emerald-400" />
                 <span>Salvar como Nova no Firebase</span>
@@ -888,9 +1023,9 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
               <span>
                 {salvandoNuvem
                   ? 'Salvando no Firebase...'
-                  : firebaseUser
-                  ? 'Salvar Local + Firebase'
-                  : 'Salvar Dados da Empresa'}
+                  : firebaseUser && !ehEmpresaDemo
+                  ? 'Salvar Cadastro (Local + Firebase)'
+                  : 'Salvar Dados Localmente'}
               </span>
             </button>
           </div>

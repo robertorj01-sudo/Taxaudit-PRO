@@ -44,6 +44,9 @@ export interface Empresa {
   ultimoPagamentoId?: string;
   valorCiclo?: number;
   trialUsado?: boolean;
+  consentimentoMarketing?: boolean;
+  consentimentoMarketingEm?: string;
+  consentimentoMarketingVersao?: string;
 }
 
 export type PerfilUsuarioApp =

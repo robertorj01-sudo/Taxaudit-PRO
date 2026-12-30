@@ -45,8 +45,18 @@ export async function salvarLoteConciliacaoFirestore(
   let empExists = false;
   try {
     const empSnap = await getDoc(empRef);
-    empExists = empSnap.exists();
-  } catch {
+    if (empSnap.exists()) {
+      const empOwner = empSnap.data()?.ownerId;
+      if (empOwner && empOwner !== uid) {
+        throw new Error('Bloqueado: a empresa selecionada pertence a outra conta Google.');
+      }
+      empExists = true;
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('permission-denied') || msg.includes('Missing or insufficient permissions') || msg.includes('Bloqueado:')) {
+      throw err;
+    }
     empExists = false;
   }
   if (!empExists) {

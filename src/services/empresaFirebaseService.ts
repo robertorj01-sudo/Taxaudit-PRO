@@ -37,11 +37,125 @@ export const EMPRESA_LIMITS = {
   numeroMaxLength: 30,
   complementoMaxLength: 120,
   bairroMaxLength: 120,
-  cepMaxLength: 12
+  cepMaxLength: 12,
+  consentimentoMarketingEmMaxLength: 40,
+  consentimentoMarketingVersaoMaxLength: 20
 } as const;
+
+export const VERSAO_TERMO_MARKETING_LGPD = 'v1.0-LGPD';
+
+export const EMPRESA_DEMO_IDENTIFIERS = {
+  id: 'EMP-001',
+  cnpj: '12.345.678/0001-90',
+  razaoSocial: 'BRASIL FISCAL & TRIBUTOS INDÚSTRIA E COMÉRCIO S/A'
+} as const;
+
+// Allowlist explícita de campos cadastrais/assinatura/LGPD permitidos no Firestore (/empresas)
+// Garante que nenhum XML, lote de NF-e, item fiscal ou dado do banco interno seja enviado.
+export const CAMPOS_EMPRESA_FIRESTORE = [
+  'cnpj',
+  'razaoSocial',
+  'nomeFantasia',
+  'inscricaoEstadual',
+  'inscricaoMunicipal',
+  'uf',
+  'municipio',
+  'codigoMunicipioIBGE',
+  'regimeTributario',
+  'cnae',
+  'perfilSped',
+  'dataInicioAtividades',
+  'logotipoUrl',
+  'emailContato',
+  'telefoneContato',
+  'logradouro',
+  'numero',
+  'complemento',
+  'bairro',
+  'cep',
+  'aliquotaIcmsPadrao',
+  'aproveitamentoCreditoInsumos',
+  'aliquotaIbsPadrao',
+  'aliquotaCbsPadrao',
+  'anoTransicaoReforma',
+  'plano',
+  'ciclo',
+  'status',
+  'dataInicioAssinatura',
+  'dataExpiracao',
+  'renovacaoAutomatica',
+  'gatewayPagamento',
+  'ultimoPagamentoId',
+  'valorCiclo',
+  'trialUsado',
+  'consentimentoMarketing',
+  'consentimentoMarketingEm',
+  'consentimentoMarketingVersao'
+] as const;
+
+type CampoEmpresaFirestore = (typeof CAMPOS_EMPRESA_FIRESTORE)[number];
+type EmpresaCadastralPick = Partial<Pick<Empresa, CampoEmpresaFirestore>>;
 
 export interface EmpresaFirestoreRecord extends Empresa {
   ownerId: string;
+}
+
+export function isEmpresaDemo(empresa: Partial<Empresa> | null | undefined): boolean {
+  if (!empresa) return false;
+  const cnpj = (empresa.cnpj || '').trim();
+  const razao = (empresa.razaoSocial || '').trim().toUpperCase();
+  return (
+    empresa.id === EMPRESA_DEMO_IDENTIFIERS.id &&
+    cnpj === EMPRESA_DEMO_IDENTIFIERS.cnpj &&
+    razao === EMPRESA_DEMO_IDENTIFIERS.razaoSocial.toUpperCase()
+  );
+}
+
+/**
+ * Pick explícito e tipado: copia somente os campos da allowlist cadastral/LGPD/assinatura,
+ * descartando qualquer propriedade operacional (XMLs, documentos, itens, lotes, certificados).
+ */
+export function sanitizarCamposEmpresaParaFirestore(empresa: Empresa): EmpresaCadastralPick {
+  return {
+    cnpj: empresa.cnpj,
+    razaoSocial: empresa.razaoSocial,
+    nomeFantasia: empresa.nomeFantasia,
+    inscricaoEstadual: empresa.inscricaoEstadual,
+    inscricaoMunicipal: empresa.inscricaoMunicipal,
+    uf: empresa.uf,
+    municipio: empresa.municipio,
+    codigoMunicipioIBGE: empresa.codigoMunicipioIBGE,
+    regimeTributario: empresa.regimeTributario,
+    cnae: empresa.cnae,
+    perfilSped: empresa.perfilSped,
+    dataInicioAtividades: empresa.dataInicioAtividades,
+    logotipoUrl: empresa.logotipoUrl,
+    emailContato: empresa.emailContato,
+    telefoneContato: empresa.telefoneContato,
+    logradouro: empresa.logradouro,
+    numero: empresa.numero,
+    complemento: empresa.complemento,
+    bairro: empresa.bairro,
+    cep: empresa.cep,
+    aliquotaIcmsPadrao: empresa.aliquotaIcmsPadrao,
+    aproveitamentoCreditoInsumos: empresa.aproveitamentoCreditoInsumos,
+    aliquotaIbsPadrao: empresa.aliquotaIbsPadrao,
+    aliquotaCbsPadrao: empresa.aliquotaCbsPadrao,
+    anoTransicaoReforma: empresa.anoTransicaoReforma,
+    plano: empresa.plano,
+    ciclo: empresa.ciclo,
+    status: empresa.status,
+    dataInicioAssinatura: empresa.dataInicioAssinatura,
+    dataExpiracao: empresa.dataExpiracao,
+    renovacaoAutomatica: empresa.renovacaoAutomatica,
+    gatewayPagamento: empresa.gatewayPagamento,
+    ultimoPagamentoId: empresa.ultimoPagamentoId,
+    valorCiclo: empresa.valorCiclo,
+    trialUsado: empresa.trialUsado,
+    consentimentoMarketing: empresa.consentimentoMarketing,
+    consentimentoMarketingEm: empresa.consentimentoMarketingEm,
+    consentimentoMarketingVersao: empresa.consentimentoMarketingVersao
+  };
 }
 
 function clampString(value: string | undefined, maxLength: number): string {
@@ -90,7 +204,8 @@ export function validarDadosEmpresaParaFirestore(empresa: Empresa): string | nul
 }
 
 function buildMutableEmpresaPayload(empresa: Empresa, includeDeleteForEmpty: boolean) {
-  const ufUpper = (empresa.uf || 'SP').trim().toUpperCase().slice(0, 2);
+  const safe = sanitizarCamposEmpresaParaFirestore(empresa);
+  const ufUpper = (safe.uf || 'SP').trim().toUpperCase().slice(0, 2);
   const regimeValido =
     empresa.regimeTributario === 'SIMPLES_NACIONAL' ||
     empresa.regimeTributario === 'LUCRO_PRESUMIDO' ||
@@ -258,10 +373,39 @@ function buildMutableEmpresaPayload(empresa: Empresa, includeDeleteForEmpty: boo
     payload.valorCiclo = deleteField();
   }
 
-  if (typeof empresa.trialUsado === 'boolean') {
-    payload.trialUsado = empresa.trialUsado;
+  if (typeof safe.trialUsado === 'boolean') {
+    payload.trialUsado = safe.trialUsado;
   } else if (includeDeleteForEmpty) {
     payload.trialUsado = deleteField();
+  }
+
+  // Consentimento explícito LGPD (opt-in desmarcado por padrão)
+  if (typeof safe.consentimentoMarketing === 'boolean') {
+    payload.consentimentoMarketing = safe.consentimentoMarketing;
+  } else if (includeDeleteForEmpty) {
+    payload.consentimentoMarketing = deleteField();
+  }
+
+  if (
+    typeof safe.consentimentoMarketingEm === 'string' &&
+    safe.consentimentoMarketingEm.trim().length > 0
+  ) {
+    payload.consentimentoMarketingEm = safe.consentimentoMarketingEm
+      .trim()
+      .slice(0, EMPRESA_LIMITS.consentimentoMarketingEmMaxLength);
+  } else if (includeDeleteForEmpty) {
+    payload.consentimentoMarketingEm = deleteField();
+  }
+
+  if (
+    typeof safe.consentimentoMarketingVersao === 'string' &&
+    safe.consentimentoMarketingVersao.trim().length > 0
+  ) {
+    payload.consentimentoMarketingVersao = safe.consentimentoMarketingVersao
+      .trim()
+      .slice(0, EMPRESA_LIMITS.consentimentoMarketingVersaoMaxLength);
+  } else if (includeDeleteForEmpty) {
+    payload.consentimentoMarketingVersao = deleteField();
   }
 
   return payload;
@@ -330,49 +474,57 @@ export async function listarEmpresasFirestore(uid: string): Promise<EmpresaFires
       limit(50)
     );
     const snapshot = await getDocs(q);
-    return snapshot.docs.map(docSnap => {
-      const data = docSnap.data();
-      return {
-        id: String(data.id || docSnap.id),
-        ownerId: String(data.ownerId || uid),
-        cnpj: String(data.cnpj || ''),
-        razaoSocial: String(data.razaoSocial || ''),
-        nomeFantasia: String(data.nomeFantasia || ''),
-        inscricaoEstadual: String(data.inscricaoEstadual || ''),
-        inscricaoMunicipal: typeof data.inscricaoMunicipal === 'string' ? data.inscricaoMunicipal : undefined,
-        uf: String(data.uf || 'SP'),
-        municipio: String(data.municipio || ''),
-        codigoMunicipioIBGE: String(data.codigoMunicipioIBGE || ''),
-        regimeTributario: data.regimeTributario,
-        cnae: String(data.cnae || ''),
-        perfilSped: data.perfilSped,
-        dataInicioAtividades: String(data.dataInicioAtividades || ''),
-        logotipoUrl: typeof data.logotipoUrl === 'string' ? data.logotipoUrl : undefined,
-        emailContato: typeof data.emailContato === 'string' ? data.emailContato : undefined,
-        telefoneContato: typeof data.telefoneContato === 'string' ? data.telefoneContato : undefined,
-        logradouro: typeof data.logradouro === 'string' ? data.logradouro : undefined,
-        numero: typeof data.numero === 'string' ? data.numero : undefined,
-        complemento: typeof data.complemento === 'string' ? data.complemento : undefined,
-        bairro: typeof data.bairro === 'string' ? data.bairro : undefined,
-        cep: typeof data.cep === 'string' ? data.cep : undefined,
-        aliquotaIcmsPadrao: typeof data.aliquotaIcmsPadrao === 'number' ? data.aliquotaIcmsPadrao : undefined,
-        aproveitamentoCreditoInsumos:
-          typeof data.aproveitamentoCreditoInsumos === 'number' ? data.aproveitamentoCreditoInsumos : undefined,
-        aliquotaIbsPadrao: typeof data.aliquotaIbsPadrao === 'number' ? data.aliquotaIbsPadrao : undefined,
-        aliquotaCbsPadrao: typeof data.aliquotaCbsPadrao === 'number' ? data.aliquotaCbsPadrao : undefined,
-        anoTransicaoReforma: typeof data.anoTransicaoReforma === 'number' ? data.anoTransicaoReforma : undefined,
-        plano: data.plano === 'TAXAUDIT_PRO' || data.plano === 'TRIAL' ? data.plano : undefined,
-        ciclo: data.ciclo,
-        status: data.status,
-        dataInicioAssinatura: typeof data.dataInicioAssinatura === 'string' ? data.dataInicioAssinatura : undefined,
-        dataExpiracao: typeof data.dataExpiracao === 'string' ? data.dataExpiracao : undefined,
-        renovacaoAutomatica: typeof data.renovacaoAutomatica === 'boolean' ? data.renovacaoAutomatica : undefined,
-        gatewayPagamento: data.gatewayPagamento,
-        ultimoPagamentoId: typeof data.ultimoPagamentoId === 'string' ? data.ultimoPagamentoId : undefined,
-        valorCiclo: typeof data.valorCiclo === 'number' ? data.valorCiclo : undefined,
-        trialUsado: typeof data.trialUsado === 'boolean' ? data.trialUsado : undefined
-      } as EmpresaFirestoreRecord;
-    });
+    return snapshot.docs
+      .map(docSnap => {
+        const data = docSnap.data();
+        return {
+          id: String(data.id || docSnap.id),
+          ownerId: String(data.ownerId || ''),
+          cnpj: String(data.cnpj || ''),
+          razaoSocial: String(data.razaoSocial || ''),
+          nomeFantasia: String(data.nomeFantasia || ''),
+          inscricaoEstadual: String(data.inscricaoEstadual || ''),
+          inscricaoMunicipal: typeof data.inscricaoMunicipal === 'string' ? data.inscricaoMunicipal : undefined,
+          uf: String(data.uf || 'SP'),
+          municipio: String(data.municipio || ''),
+          codigoMunicipioIBGE: String(data.codigoMunicipioIBGE || ''),
+          regimeTributario: data.regimeTributario,
+          cnae: String(data.cnae || ''),
+          perfilSped: data.perfilSped,
+          dataInicioAtividades: String(data.dataInicioAtividades || ''),
+          logotipoUrl: typeof data.logotipoUrl === 'string' ? data.logotipoUrl : undefined,
+          emailContato: typeof data.emailContato === 'string' ? data.emailContato : undefined,
+          telefoneContato: typeof data.telefoneContato === 'string' ? data.telefoneContato : undefined,
+          logradouro: typeof data.logradouro === 'string' ? data.logradouro : undefined,
+          numero: typeof data.numero === 'string' ? data.numero : undefined,
+          complemento: typeof data.complemento === 'string' ? data.complemento : undefined,
+          bairro: typeof data.bairro === 'string' ? data.bairro : undefined,
+          cep: typeof data.cep === 'string' ? data.cep : undefined,
+          aliquotaIcmsPadrao: typeof data.aliquotaIcmsPadrao === 'number' ? data.aliquotaIcmsPadrao : undefined,
+          aproveitamentoCreditoInsumos:
+            typeof data.aproveitamentoCreditoInsumos === 'number' ? data.aproveitamentoCreditoInsumos : undefined,
+          aliquotaIbsPadrao: typeof data.aliquotaIbsPadrao === 'number' ? data.aliquotaIbsPadrao : undefined,
+          aliquotaCbsPadrao: typeof data.aliquotaCbsPadrao === 'number' ? data.aliquotaCbsPadrao : undefined,
+          anoTransicaoReforma: typeof data.anoTransicaoReforma === 'number' ? data.anoTransicaoReforma : undefined,
+          plano: data.plano === 'TAXAUDIT_PRO' || data.plano === 'TRIAL' ? data.plano : undefined,
+          ciclo: data.ciclo,
+          status: data.status,
+          dataInicioAssinatura: typeof data.dataInicioAssinatura === 'string' ? data.dataInicioAssinatura : undefined,
+          dataExpiracao: typeof data.dataExpiracao === 'string' ? data.dataExpiracao : undefined,
+          renovacaoAutomatica: typeof data.renovacaoAutomatica === 'boolean' ? data.renovacaoAutomatica : undefined,
+          gatewayPagamento: data.gatewayPagamento,
+          ultimoPagamentoId: typeof data.ultimoPagamentoId === 'string' ? data.ultimoPagamentoId : undefined,
+          valorCiclo: typeof data.valorCiclo === 'number' ? data.valorCiclo : undefined,
+          trialUsado: typeof data.trialUsado === 'boolean' ? data.trialUsado : undefined,
+          consentimentoMarketing:
+            typeof data.consentimentoMarketing === 'boolean' ? data.consentimentoMarketing : false,
+          consentimentoMarketingEm:
+            typeof data.consentimentoMarketingEm === 'string' ? data.consentimentoMarketingEm : undefined,
+          consentimentoMarketingVersao:
+            typeof data.consentimentoMarketingVersao === 'string' ? data.consentimentoMarketingVersao : undefined
+        } as EmpresaFirestoreRecord;
+      })
+      .filter(record => record.ownerId === uid);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, collectionPath);
   }
@@ -385,6 +537,19 @@ export async function salvarEmpresaFirestore(
   const uid = auth.currentUser?.uid;
   if (!uid) {
     throw new Error('Faça login com sua conta Google para salvar empresas no Firebase.');
+  }
+
+  if (isEmpresaDemo(empresa)) {
+    throw new Error(
+      'Os dados de exemplo (Modo Demonstração) não podem ser gravados no Firebase. Clique em "Nova Empresa" ou informe o CNPJ e a Razão Social da sua empresa.'
+    );
+  }
+
+  const ownerRecebido = (empresa as Partial<EmpresaFirestoreRecord>).ownerId;
+  if (typeof ownerRecebido === 'string' && ownerRecebido.length > 0 && ownerRecebido !== uid) {
+    throw new Error(
+      'Bloqueado por segurança: este cadastro pertence a outra conta Google (ownerId divergente).'
+    );
   }
 
   const validationError = validarDadosEmpresaParaFirestore(empresa);

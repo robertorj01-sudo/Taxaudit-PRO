@@ -94,6 +94,9 @@ service cloud.firestore {
           'ultimoPagamentoId',
           'valorCiclo',
           'trialUsado',
+          'consentimentoMarketing',
+          'consentimentoMarketingEm',
+          'consentimentoMarketingVersao',
           'createdAt',
           'updatedAt'
         ])
@@ -153,6 +156,9 @@ service cloud.firestore {
         && (!('ultimoPagamentoId' in data) || (data.ultimoPagamentoId is string && data.ultimoPagamentoId.size() <= 128))
         && (!('valorCiclo' in data) || (data.valorCiclo is number && data.valorCiclo >= 0 && data.valorCiclo <= 100000))
         && (!('trialUsado' in data) || (data.trialUsado is bool))
+        && (!('consentimentoMarketing' in data) || (data.consentimentoMarketing is bool))
+        && (!('consentimentoMarketingEm' in data) || (data.consentimentoMarketingEm is string && data.consentimentoMarketingEm.size() <= 40))
+        && (!('consentimentoMarketingVersao' in data) || (data.consentimentoMarketingVersao is string && data.consentimentoMarketingVersao.size() <= 20))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -195,6 +201,9 @@ service cloud.firestore {
           'ultimoPagamentoId',
           'valorCiclo',
           'trialUsado',
+          'consentimentoMarketing',
+          'consentimentoMarketingEm',
+          'consentimentoMarketingVersao',
           'updatedAt'
         ])
         && (!('trialUsado' in existing()) || existing().trialUsado == false || ('trialUsado' in incoming() && incoming().trialUsado == true));
