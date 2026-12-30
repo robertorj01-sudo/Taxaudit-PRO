@@ -104,11 +104,13 @@ export function isEmpresaDemo(empresa: Partial<Empresa> | null | undefined): boo
   if (!empresa) return false;
   const cnpj = (empresa.cnpj || '').trim();
   const razao = (empresa.razaoSocial || '').trim().toUpperCase();
-  return (
-    empresa.id === EMPRESA_DEMO_IDENTIFIERS.id &&
+  const ehBrasilFiscal =
     cnpj === EMPRESA_DEMO_IDENTIFIERS.cnpj &&
-    razao === EMPRESA_DEMO_IDENTIFIERS.razaoSocial.toUpperCase()
-  );
+    razao === EMPRESA_DEMO_IDENTIFIERS.razaoSocial.toUpperCase();
+  const ehIndustriasNacionais =
+    cnpj === '30.123.456/0001-90' &&
+    (razao === 'INDÚSTRIAS NACIONAIS DO BRASIL S/A' || razao === 'INDUSTRIAS NACIONAIS DO BRASIL S/A');
+  return ehBrasilFiscal || ehIndustriasNacionais;
 }
 
 /**

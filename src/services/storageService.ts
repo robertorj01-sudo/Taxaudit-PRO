@@ -2,6 +2,7 @@ import { DocumentoFiscal, Empresa, Registro_GEPAT_Fiscal, UsuarioApp, Certificad
 import { EMPRESA_PADRAO, USUARIOS_PADRAO, CERTIFICADO_PADRAO, LICENCA_PADRAO, getDocumentosIniciais } from './sampleData';
 import { InternalDbService } from './internalDbService';
 import { normalizarLicencaLegada } from './assinaturaService';
+import { isEmpresaDemo } from './empresaFirebaseService';
 
 const STORAGE_KEYS = {
   DOCUMENTOS: 'TAXAUDIT_DOCUMENTOS_FISCAIS_V4',
@@ -57,7 +58,8 @@ export class StorageService {
       if (data) {
         const parsed = JSON.parse(data);
         if (parsed && typeof parsed === 'object') {
-          return { ...EMPRESA_PADRAO, ...parsed };
+          const merged = { ...EMPRESA_PADRAO, ...parsed };
+          return isEmpresaDemo(merged) ? EMPRESA_PADRAO : merged;
         }
       }
     } catch (e) {

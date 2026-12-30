@@ -12,24 +12,24 @@ const DATA_FIM_TRIAL_PADRAO = (() => {
 
 export const EMPRESA_PADRAO: Empresa = {
   id: 'EMP-001',
-  cnpj: '12.345.678/0001-90',
-  razaoSocial: 'BRASIL FISCAL & TRIBUTOS INDÚSTRIA E COMÉRCIO S/A',
-  nomeFantasia: 'BRASIL FISCAL S/A',
-  inscricaoEstadual: '115.345.678.110',
-  inscricaoMunicipal: '987.654-3',
+  cnpj: '',
+  razaoSocial: '',
+  nomeFantasia: '',
+  inscricaoEstadual: '',
+  inscricaoMunicipal: '',
   uf: 'SP',
-  municipio: 'SÃO PAULO',
+  municipio: '',
   codigoMunicipioIBGE: '3550308',
   regimeTributario: 'LUCRO_REAL',
-  cnae: '4649-4/08 - Indústria e Comércio Geral',
+  cnae: '',
   perfilSped: 'A',
-  dataInicioAtividades: '2015-01-10',
-  emailContato: 'contato@empresa.com.br',
-  telefoneContato: '(11) 3250-8000',
-  logradouro: 'Avenida Paulista',
-  numero: '1500',
-  bairro: 'Bela Vista',
-  cep: '01310-100',
+  dataInicioAtividades: '',
+  emailContato: '',
+  telefoneContato: '',
+  logradouro: '',
+  numero: '',
+  bairro: '',
+  cep: '',
   aliquotaIcmsPadrao: 18,
   aproveitamentoCreditoInsumos: 100,
   plano: 'TRIAL',
@@ -40,7 +40,8 @@ export const EMPRESA_PADRAO: Empresa = {
   renovacaoAutomatica: false,
   gatewayPagamento: 'sandbox',
   valorCiclo: 0,
-  trialUsado: true
+  trialUsado: true,
+  consentimentoMarketing: false
 };
 
 export const USUARIOS_PADRAO: UsuarioApp[] = [

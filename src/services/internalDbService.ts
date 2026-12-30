@@ -10,6 +10,7 @@ import {
 } from '../types/fiscal';
 import { EMPRESA_PADRAO, USUARIOS_PADRAO, CERTIFICADO_PADRAO, LICENCA_PADRAO, getDocumentosIniciais } from './sampleData';
 import { normalizarLicencaLegada } from './assinaturaService';
+import { isEmpresaDemo } from './empresaFirebaseService';
 
 const DB_NAME = 'TaxAuditFiscalDB_v2';
 const DB_VERSION = 2;
@@ -387,9 +388,10 @@ export class InternalDbService {
           metaReq.onerror = () => res(null);
         });
 
+        const empBruta = empList[0] ? { ...EMPRESA_PADRAO, ...empList[0] } : EMPRESA_PADRAO;
         return {
           documentos: docs,
-          empresa: empList[0] ? { ...EMPRESA_PADRAO, ...empList[0] } : EMPRESA_PADRAO,
+          empresa: isEmpresaDemo(empBruta) ? EMPRESA_PADRAO : empBruta,
           usuarios: usrList.length > 0 ? usrList : USUARIOS_PADRAO,
           certificado: certList[0] || CERTIFICADO_PADRAO,
           licenca: normalizarLicencaLegada(licList[0]) || LICENCA_PADRAO,
@@ -410,7 +412,8 @@ export class InternalDbService {
         const resJson = await resp.json();
         if (resJson.sucesso && resJson.dados && Array.isArray(resJson.dados.documentos) && resJson.dados.documentos.length > 0) {
           const d = resJson.dados;
-          const empresaNorm = d.empresa ? { ...EMPRESA_PADRAO, ...d.empresa } : EMPRESA_PADRAO;
+          const empSrv = d.empresa ? { ...EMPRESA_PADRAO, ...d.empresa } : EMPRESA_PADRAO;
+          const empresaNorm = isEmpresaDemo(empSrv) ? EMPRESA_PADRAO : empSrv;
           const licencaNorm = normalizarLicencaLegada(d.licenca) || LICENCA_PADRAO;
           // Migrar automaticamente para o IndexedDB local
           this.salvarTudo({
@@ -447,7 +450,8 @@ export class InternalDbService {
         const parsedDocs = JSON.parse(lsDocs);
         if (Array.isArray(parsedDocs) && parsedDocs.length > 0) {
           const lsEmpresa = localStorage.getItem('TAXAUDIT_EMPRESA_CONFIG_V3');
-          const empresa = lsEmpresa ? { ...EMPRESA_PADRAO, ...JSON.parse(lsEmpresa) } : EMPRESA_PADRAO;
+          const empLs = lsEmpresa ? { ...EMPRESA_PADRAO, ...JSON.parse(lsEmpresa) } : EMPRESA_PADRAO;
+          const empresa = isEmpresaDemo(empLs) ? EMPRESA_PADRAO : empLs;
           const lsUsuarios = localStorage.getItem('TAXAUDIT_USUARIOS_V3');
           const usuarios = lsUsuarios ? JSON.parse(lsUsuarios) : USUARIOS_PADRAO;
           const lsCert = localStorage.getItem('TAXAUDIT_CERTIFICADO_V3');

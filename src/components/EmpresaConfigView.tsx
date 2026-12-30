@@ -76,6 +76,7 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
   const [logoPreview, setLogoPreview] = useState<string | undefined>(empresa.logotipoUrl);
 
   const ehEmpresaDemo = isEmpresaDemo(formData);
+  const cadastroVazio = !formData.cnpj?.trim() && !formData.razaoSocial?.trim();
   const empresaAtivaSincronizada = firebaseUser
     ? empresasNuvem.find(item => item.id === formData.id && item.ownerId === firebaseUser.uid)
     : undefined;
@@ -287,7 +288,7 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
                 Cadastro de Empresas na Nuvem (Firebase Firestore)
               </h3>
               <p className="text-xs text-slate-500">
-                Apenas os <strong>dados cadastrais da empresa</strong>, preferências LGPD e <strong>estado/assinatura</strong> sincronizam com sua conta Google. <strong>XMLs, itens e banco interno permanecem locais</strong> neste dispositivo/navegador (com exportação <code>.json</code>).
+                Apenas o <strong>cadastro da empresa</strong> e o <strong>estado da assinatura</strong> sincronizam na nuvem (conta Google/Firebase), enquanto os <strong>XMLs e o banco interno permanecem locais</strong> no navegador/dispositivo.
               </p>
             </div>
           </div>
@@ -310,6 +311,8 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
                       ? 'bg-amber-50 text-amber-800 border-amber-200'
                       : empresaAtivaSincronizada
                       ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      : cadastroVazio
+                      ? 'bg-slate-50 text-slate-600 border-slate-200'
                       : 'bg-blue-50 text-blue-800 border-blue-200'
                   }`}
                 >
@@ -317,6 +320,8 @@ export const EmpresaConfigView: React.FC<EmpresaConfigViewProps> = ({
                     ? 'Demo local (não sincronizada)'
                     : empresaAtivaSincronizada
                     ? `Sincronizada · ${empresaAtivaSincronizada.id}`
+                    : cadastroVazio
+                    ? 'Formulário em branco (local)'
                     : `Novo cadastro local · ${formData.id}`}
                 </span>
                 <button
